@@ -4,18 +4,18 @@
     "note": "real ad, typical mileage",
     "car": {
       "model": "Toyota Camry",
-      "year": 2014,
-      "price": 10550000,
-      "mileage": 200000,
+      "year": 2019,
+      "price": 12700000,
+      "mileage": 130000,
       "engine_l": 2.5,
-      "body": "Седан",
-      "fuel": "Бензин",
-      "gearbox": "Автомат",
-      "drive": "Передний привод",
-      "wheel": "Слева",
-      "color": "Белый",
-      "customs": "Да",
-      "city": "Алматы, алматинская область"
+      "body": "седан",
+      "fuel": "бензин",
+      "gearbox": "автомат",
+      "drive": null,
+      "wheel": "слева",
+      "color": null,
+      "customs": null,
+      "city": null
     }
   },
   {
@@ -23,38 +23,38 @@
     "note": "real ad with the highest risk in the test part (not proven fraud)",
     "car": {
       "model": "Toyota Camry",
-      "year": 2014,
-      "price": 8500000,
-      "mileage": 95000,
-      "engine_l": 3.5,
-      "body": "Седан",
-      "fuel": "Бензин",
-      "gearbox": "Автомат",
-      "drive": "Передний привод",
-      "wheel": "Слева",
-      "color": "Белый",
-      "customs": "Да",
-      "city": "Алматы, алматинская область"
+      "year": 2015,
+      "price": 6800000,
+      "mileage": 80000,
+      "engine_l": 2.5,
+      "body": "седан",
+      "fuel": "бензин",
+      "gearbox": "автомат",
+      "drive": null,
+      "wheel": null,
+      "color": "серебристый",
+      "customs": null,
+      "city": null
     }
   },
   {
     "name": "3. Our rollback",
-    "note": "real ad with 245000 km, we cut the mileage by 55%",
+    "note": "real ad with 250000 km, we cut the mileage by 55%",
     "car": {
-      "model": "Toyota Land Cruiser",
-      "year": 2012,
-      "price": 24800000,
-      "mileage": 110000,
-      "engine_l": 4.6,
-      "body": "Внедорожник",
-      "fuel": "Бензин",
-      "gearbox": "Автомат",
-      "drive": "Полный привод",
-      "wheel": "Слева",
-      "color": "Белый",
-      "customs": "Да",
-      "city": "Алматы, алматинская область"
+      "model": "Toyota Highlander",
+      "year": 2013,
+      "price": 12850000,
+      "mileage": 112000,
+      "engine_l": 3.5,
+      "body": "кроссовер",
+      "fuel": "бензин",
+      "gearbox": "автомат",
+      "drive": null,
+      "wheel": null,
+      "color": "белый",
+      "customs": null,
+      "city": null
     },
-    "true_mileage": 245000
+    "true_mileage": 250000
   }
 ]

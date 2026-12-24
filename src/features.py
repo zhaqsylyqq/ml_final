@@ -22,6 +22,7 @@ FUEL_MAP = [("газ-бензин", "gas-petrol"), ("гибрид", "hybrid"), (
             ("электр", "electric"), ("газ", "gas-petrol")]
 GEAR_MAP = [("механ", "manual"), ("автомат", "auto"), ("акпп", "auto"), ("типтроник", "auto"),
             ("вариатор", "cvt"), ("робот", "robot")]
+WHEEL_MAP = [("справа", "right"), ("слева", "left")]
 DRIVE_MAP = [("передн", "front"), ("задн", "rear"), ("полн", "full")]
 
 
@@ -69,9 +70,9 @@ def clean_listings(df, min_ads=40):
     df = df[~dup]
     log.append(("without reposts", len(df)))
 
-    # 111111, 999999 are not real numbers. "250" means 250 thousand, but we cant be sure
+    # 111111, 123456 are not real numbers. "250" means 250 thousand, but we cant be sure
     km = df["mileage"].astype(int).astype(str)
-    fake = (km.str.len() >= 5) & (km.map(lambda x: len(set(x))) == 1)
+    fake = (km.str.len() >= 5) & (km.map(lambda x: len(set(x))) == 1) | (km == "123456")
     old_car = df["snap_year"] - df["year"] >= 3
     df = df[~fake & df["mileage"].between(1000, 900_000) & ~(old_car & (df["mileage"] < 5000))]
     log.append(("normal mileage", len(df)))
@@ -98,7 +99,7 @@ def make_features(df):
     out["fuel"] = df["fuel"].map(lambda v: map_text(v, FUEL_MAP))
     out["gearbox"] = df["gearbox"].map(lambda v: map_text(v, GEAR_MAP))
     out["drive"] = df["drive"].map(lambda v: map_text(v, DRIVE_MAP))
-    out["wheel"] = np.where(df["wheel"].fillna("").str.lower().str.contains("справа"), "right", "left")
+    out["wheel"] = df["wheel"].astype(object).map(lambda v: map_text(v, WHEEL_MAP))
     color = df["color"].fillna("unknown").astype(str).str.lower().str.replace("ё", "е")
     out["color"] = color.str.replace("металлик", "").str.strip().replace("не указан", "unknown")
     out["customs"] = df["customs"].astype(object).map({"Да": "yes", "Нет": "no"}).fillna("unknown")

@@ -33,11 +33,16 @@ N_FOLDS = 5
 # ---------- data ----------
 
 def load_data():
+    # df = ads of 2025-2026 (train and test). old = ads of 2020, only extra training data for model A
     raw = pd.read_csv("data/listings.csv")
-    clean, log = clean_listings(raw)
+    clean, log = clean_listings(raw[raw["snap_year"] >= 2025])
     df = make_features(clean)
     df["source"] = clean["source"]
-    return df, log
+    old_clean, _ = clean_listings(raw[raw["snap_year"] == 2020], min_ads=1)
+    old = make_features(old_clean)
+    old["kolesa_avg"] = old_clean["kolesa_avg"]
+    old = old[old["model"].isin(df["model"].unique())].reset_index(drop=True)
+    return df, old, log
 
 
 def split_data(df):
@@ -138,14 +143,14 @@ def register(run_id, model, file, reg_name, note):
 
 # ---------- out-of-fold predictions ----------
 
-def fit_folds(train):
+def fit_folds(train, old):
     # fold models: every car gets predictions from models that never saw it
     folds = []
     fold_id = np.zeros(len(train), dtype=int)
     split = StratifiedKFold(N_FOLDS, shuffle=True, random_state=SEED).split(train, train["model"])
     for k, (a, b) in enumerate(split):
         part = train.iloc[a]
-        folds.append((MileageModel().fit(part), PriceModel().fit(part)))
+        folds.append((MileageModel().fit(pd.concat([part, old])), PriceModel().fit(part)))
         fold_id[b] = k
     return folds, fold_id
 
@@ -158,6 +163,17 @@ def predict_folds(folds, fold_id, df):
         q[m] = a.predict(df[m])
         fair[m] = b.predict(df[m])
     return q, fair
+
+
+def compare_with_kolesa(old):
+    # kolesa.kz shows its own average price for a car, we have it only in the 2020 dataset
+    # so here we train the same price model on 2020 ads (5 folds) and compare on the same cars
+    part = old[old["kolesa_avg"].notna()].reset_index(drop=True)
+    pred = np.zeros(len(part))
+    for a, b in KFold(N_FOLDS, shuffle=True, random_state=SEED).split(part):
+        pred[b] = PriceModel().fit(part.iloc[a]).predict(part.iloc[b])
+    return {"kolesa average price": price_metrics(part["price"], part["kolesa_avg"]),
+            "our lightgbm": price_metrics(part["price"], pred)}, len(part)
 
 
 def choose_thresholds(y, score):
@@ -191,11 +207,11 @@ def main():
     mlflow.set_tracking_uri(os.getenv("MLFLOW_TRACKING_URI", "sqlite:///mlflow.db"))
     mlflow.set_experiment(EXPERIMENT)
 
-    df, clean_log = load_data()
+    df, old, clean_log = load_data()
     tr, te = split_data(df)
     train, test = df.iloc[tr].reset_index(drop=True), df.iloc[te].reset_index(drop=True)
-    print("clean ads:", len(df), "train:", len(train), "test:", len(test))
-    results = {"n_ads": len(df), "n_train": len(train), "n_test": len(test), "clean_log": clean_log}
+    print("clean ads:", len(df), "train:", len(train), "test:", len(test), "extra 2020 ads for model A:", len(old))
+    results = {"n_ads": len(df), "n_train": len(train), "n_test": len(test), "n_old": len(old), "clean_log": clean_log}
 
     prep = Preprocessor().fit(train)
 
@@ -208,11 +224,11 @@ def main():
     preds_a["A linear regression"] = point_to_quantiles(LinearRegression(), XA_tr, train["log_mileage"], XA_te)
     rf = RandomForestRegressor(n_estimators=100, min_samples_leaf=5, max_features=0.4, n_jobs=10, random_state=SEED)
     preds_a["A random forest"] = point_to_quantiles(rf, XA_tr, train["log_mileage"], XA_te)
-    model_a = MileageModel().fit(train)
+    model_a = MileageModel().fit(pd.concat([train, old]))
     preds_a["A lightgbm quantile (raw)"] = model_a.predict(test)
 
     # out-of-fold predictions for train, then make the 80% range honest
-    folds, fold_id = fit_folds(train)
+    folds, fold_id = fit_folds(train, old)
     q_oof, fair_oof = predict_folds(folds, fold_id, train)
     model_a.calibrate(q_oof, train["mileage"].to_numpy())
     for fold in folds:
@@ -250,6 +266,10 @@ def main():
     low, _, high = model_b.predict_range(test)
     results["price_range_coverage"] = float(np.mean((yb >= low) & (yb <= high)) * 100)
     results["B"] = table_b
+    results["B_2020"], results["n_2020"] = compare_with_kolesa(old)
+    for name, m in results["B_2020"].items():
+        log_run("B 2020 " + name, {"model": "B price", "data": "2020"}, m)
+    print(results["B_2020"], results["n_2020"])
     print(pd.DataFrame(table_b).T.round(3).to_string())
 
     # ---------- model C ----------

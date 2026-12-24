@@ -15,7 +15,7 @@ with open("models/model_info.json") as f:
 
 scored = pd.read_csv("data/scored_ads.csv")
 raw = pd.read_csv("data/listings.csv").drop_duplicates("ad_id").set_index("ad_id")
-test = scored[(scored["split"] == "test") & (2026 - scored["year"]).between(6, 14) & (scored["ad_id"] > 0)]
+test = scored[(scored["split"] == "test") & (2026 - scored["year"]).between(6, 14)]
 
 
 def get_car(ad_id):
