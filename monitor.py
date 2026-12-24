@@ -21,6 +21,7 @@ if __name__ == "__main__":
     init_db()
     new = read_table(predictions)
     train = pd.read_csv("data/listings.csv").dropna(subset=["mileage", "price"])
+    train = train[train["snap_year"] >= 2025]
     print("requests in the table:", len(new))
     if len(new) < 100:
         print("need at least 100 requests for a fair check")

@@ -1,0 +1,127 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Odometer Fraud Risk and Fair Price</title><style>
+@page{size:A4;margin:17mm 18mm 16mm}
+*{box-sizing:border-box}body{font:10.6pt/1.46 Arial,sans-serif;color:#1b2a30;margin:0}
+h1{font-size:15.5pt;color:#17494d;margin:6.5mm 0 2mm;break-after:avoid}h2{font-size:11.8pt;color:#17494d;margin:4mm 0 1.2mm;break-after:avoid}
+p{margin:0 0 2.4mm}ul{margin:0 0 2.6mm;padding-left:5.5mm}li{margin:0 0 .9mm}
+table{border-collapse:collapse;width:100%;margin:1.5mm 0 3mm;font-size:9.4pt;break-inside:avoid}th{background:#e6efee;text-align:left}th,td{border:.3mm solid #c5d2d1;padding:1.2mm 1.8mm;vertical-align:top}
+.n td:not(:first-child),.n th:not(:first-child){text-align:right}.best td{font-weight:bold}
+figure{margin:2mm 0 3.5mm;text-align:center;break-inside:avoid}figure img{max-width:100%}figcaption{font-size:9pt;color:#455a64;margin-top:1mm}
+a{color:#17616a}.cover{height:262mm;display:flex;flex-direction:column;justify-content:center;break-after:page}.cover h1{font-size:30pt;line-height:1.15;margin:0 0 5mm}.cover .s{font-size:14pt;color:#455a64;margin-bottom:22mm}.cover p{font-size:12pt}
+.link{background:#e6efee;padding:3mm 4mm;margin:0 0 4mm;font-size:11.5pt}.two{display:flex;gap:4mm}.two figure{flex:1}.refs{font-size:9pt;line-height:1.35}.refs li{margin-bottom:.8mm;overflow-wrap:anywhere}
+</style></head><body>
+<div class="cover"><h1>Odometer Fraud Risk<br>and Fair Price</h1><div class="s">Checking used car ads in Kazakhstan without VIN</div>
+<p><b>Zhaxylyk Abdimutalipov</b>, 23B031056<br><b>Yerkezhan Kydyrbek</b>, 23B030302</p><p>Machine Learning, CSCI3234<br>Kazakh-British Technical University<br>Almaty, December 25, 2026</p></div>
+
+<div class="link"><b>GitHub:</b> <a href="https://github.com/zhaqsylyqq/ml_final">https://github.com/zhaqsylyqq/ml_final</a></div>
+<h1 style="margin-top:0">Summary</h1>
+<p>A buyer of a used car sees the mileage in the ad but cannot check it. We built a system that takes the numbers from one ad and returns the normal mileage range for this car, a fair price, and a rollback risk (LOW, MEDIUM or HIGH) with reasons. It uses three models trained on 8,932 cleaned ads of 2025 and 2026 and 3,780 extra ads of 2020.</p>
+<ul><li><b>Mileage range:</b> error 53.8 thousand km against 61.9 for a simple median. 79.7% of test cars are inside our 80% range.</li>
+<li><b>Fair price:</b> mean error 14.7%, R² 0.939.</li>
+<li><b>Rollback risk:</b> PR-AUC 0.759 against 0.680 for one simple rule and 0.293 for a random guess.</li></ul>
+<p>There are no public labels of real rollbacks, so the risk model is tested on rollbacks that we made ourselves. This is the main limitation of the work.</p>
+
+<h1>1. Problem statement</h1>
+<p>Some sellers reduce the number on the odometer before selling a car. The car then looks younger and costs more. From one ad we want to answer three questions:</p>
+<ul><li>What mileage is normal for this model, age and engine?</li><li>What price is fair for this car?</li><li>How suspicious is the declared mileage, and why?</li></ul>
+<p>The input is what every ad already has: model, year, price, mileage, engine, gearbox and similar fields. VIN and payment are not needed.</p>
+
+<h1>2. Actuality and relevance</h1>
+<ul><li>The US agency NHTSA estimates that more than 450,000 cars per year are sold with false odometer readings [1]. Its study of 2002 put the cost at about 1 billion dollars per year [2].</li>
+<li>The European Parliament cites studies where 5 to 12% of used cars in national sales and 30 to 50% in cross-border sales have changed mileage. The total damage is 5.6 to 9.6 billion euros [3].</li>
+<li>We did not find an official number for Kazakhstan, so we do not give one.</li></ul>
+<p>Who can use the system: a buyer who chooses which cars to visit first, a marketplace that wants to send suspicious ads to moderation, and a dealer who buys many cars and needs a fast first check.</p>
+
+<h1>3. Novelty and originality</h1>
+<ul><li><b>A range, not one number.</b> We predict the 10%, 50% and 90% lines of mileage, so the user sees how unusual the car is.</li>
+<li><b>Three connected models.</b> The mileage and price models give features to the risk model. Low mileage together with a cheap price is more suspicious than low mileage alone.</li>
+<li><b>Works from the ad only,</b> before the call to the seller, and explains the answer in simple sentences.</li>
+<li><b>Data check.</b> We found that one popular open dataset has invented mileage and wrong years, and did not use it (section 5.1).</li></ul>
+<p>The idea of scoring rollback risk is not new in the world: the Indian company CARS24 has a probability tool for buyers [5]. In our search we did not find a similar public tool for ads in Kazakhstan.</p>
+
+<h1>4. Related work</h1>
+<table><tr><th>Approach</th><th>How it works</th><th>Difference from our system</th></tr>
+<tr><td>Autocheck.kz [4]</td><td>Report by VIN, up to 70 parameters from databases</td><td>Uses real history, so it is stronger evidence. But it needs VIN and data about this car. We work before that step.</td></tr>
+<tr><td>Average price on Kolesa</td><td>One average price for similar cars</td><td>No mileage range and no risk. We compare with it in section 8.2.</td></tr>
+<tr><td>CARS24 tool [5]</td><td>Probability of rollback for cars in India</td><td>Closest idea. The method and data are not described in the source.</td></tr>
+<tr><td>Price prediction papers, for example [6]</td><td>Regression, random forest and boosting on ads. In [6] boosted trees have R² 0.847, random forest 0.825</td><td>They predict only the price. We use the price as one signal of risk. The data is different, so R² cannot be compared directly.</td></tr>
+<tr><td>Anomaly detection, Isolation Forest [10]</td><td>Finds rare objects without labels</td><td>Rare is not the same as rolled back. It is our baseline.</td></tr></table>
+
+<h1>5. Data</h1>
+<h2>5.1 Sources and collection</h2>
+<p>All ads come from the site kolesa.kz, but <b>we did not collect them ourselves</b>. The rules of the site forbid automatic collection without written permission [13]. So we took four open datasets that other people published. Our script downloads them from the authors. We do not republish the data.</p>
+<table><tr><th>Dataset</th><th>Period</th><th>Our models</th><th>License</th><th>Used for</th></tr>
+<tr><td>toyota_2026 [14]</td><td>published Dec 2026</td><td>7,866</td><td>no file</td><td>all models</td></tr><tr><td>allcars_2025 [15]</td><td>Nov 2025</td><td>2,851</td><td>no file</td><td>all models</td></tr>
+<tr><td>kaggle_2025 [16]</td><td>Dec 2025</td><td>1,230</td><td>MIT</td><td>all models</td></tr><tr><td>kaggle_2020 [17]</td><td>2020</td><td>4,479</td><td>unknown</td><td>mileage model, comparison in 8.2</td></tr></table>
+<p>A license of the uploader does not cancel the rights of Kolesa. We use the data only for this study project. There are no phone numbers or seller names in our table.</p>
+<p><b>A dataset that we rejected.</b> A fifth dataset had 31,258 Toyota rows. In 25.1% of its unique ads the mileage was exactly age × 12,142.857, so it was filled by a formula. For Camry, 99.7% of the years were the first year of a generation, while in a normal dataset it is 33.7%. In the 2020 dataset 6,907 of 18,627 unique ads had exactly 140,000 km. We removed those rows.</p>
+<figure><img src="../figures/00_rejected_dataset.png" style="width:78%"><figcaption>Figure 1. Years of Toyota Camry. Left: the rejected dataset has only a few years. Right: a dataset that we use.</figcaption></figure>
+<h2>5.2 Cleaning</h2>
+<table class="n"><tr><th>Step (ads of 2025 and 2026)</th><th>Ads left</th></tr><tr><td>Ads of our car models</td><td>11,947</td></tr><tr><td>Mileage is given</td><td>9,586</td></tr><tr><td>Normal price and year</td><td>9,577</td></tr><tr><td>Without reposts of the same car</td><td>9,386</td></tr><tr><td>Normal mileage (not 111111, 123456 and similar)</td><td>9,005</td></tr><tr class="best"><td>Models with 40 or more ads: 36 models</td><td>8,932</td></tr></table>
+<p>We do not fill missing mileage, because it is the target. To check that the sources can be joined, we compared the median mileage by age. At 10 years it is 188, 180 and 178 thousand km in the three datasets, so they agree.</p>
+<div class="two"><figure><img src="../figures/01b_sources.png"><figcaption>Figure 2. Median mileage by age in three datasets.</figcaption></figure><figure><img src="../figures/02_mileage_vs_age.png"><figcaption>Figure 3. Mileage and age. The normal zone is wide.</figcaption></figure></div>
+<p>31.9% of ads have a mileage that is a multiple of 10,000 km. Many sellers write an approximate number. 80.3% of the ads are Toyota.</p>
+
+<h1>6. Methodology</h1>
+<h2>6.1 Preprocessing and features</h2>
+<ul><li><b>Age</b> is the year of the dataset minus the year of the car. For a new request it is the current year.</li><li><b>Km per year</b> is mileage divided by age. It is used for price and risk, not for the mileage model, because it contains the target.</li>
+<li><b>Logarithm</b> of price and mileage. An error of 10% then has the same weight for cheap and expensive cars. The skew of price changes from 2.38 to −0.33.</li>
+<li><b>Categories</b> are mapped to one spelling. LightGBM takes them directly. Linear models and random forest get one-hot columns. Missing values become "unknown".</li>
+<li><b>Outliers:</b> engine size and km per year are cut at the 1% and 99% lines, which are learned on train only.</li></ul>
+<p>The split is 80/20, stratified by car model, with seed 42: 7,145 ads for training and 1,787 for the test. The 2020 ads are only added to training of the mileage model. In 5-fold cross-validation on train they lowered the error from 53.7 to 53.4 thousand km.</p>
+<h2>6.2 Model A: normal mileage</h2>
+<p>LightGBM [7] with quantile loss [8] for 0.1, 0.5 and 0.9. For real value y, prediction p and quantile q the pinball loss is q(y − p) if y ≥ p and (1 − q)(p − y) if y &lt; p. For q = 0.1 a prediction that is too high costs 9 times more, so the model learns the 10% line. Then we widen the range by one number from out-of-fold errors. This is the idea of conformal calibration [9].</p>
+<h2>6.3 Model B: fair price</h2><p>LightGBM on the logarithm of price. The price range is taken from the 10% and 90% lines of out-of-fold errors.</p>
+<h2>6.4 Model C: rollback risk</h2>
+<p>We take 30% of cars that are 3 years or older at random and cut their mileage by 30 to 60%. The price and other fields stay the same, and the label is 1. The cars are chosen without looking at mileage, otherwise the label would leak. The features are:</p>
+<ul><li>distance from the typical mileage, as a share of the range and as a log difference;</li><li>a flag that mileage is below the 10% line;</li><li>difference between the price and the fair price;</li><li>km per year and age.</li></ul>
+<p>For train these features are <b>out-of-fold</b>: each car gets predictions from models that did not see it. The classifier is a small LightGBM (150 trees, 7 leaves).</p>
+<h2>6.5 Why these algorithms and metrics</h2>
+<table><tr><th>Choice</th><th>Reason</th></tr><tr><td>LightGBM</td><td>Works well on tables with mixed types, finds nonlinear effects, accepts missing values and categories, has quantile loss, trains fast on a laptop</td></tr>
+<tr><td>Baselines</td><td>Median, linear, ridge and random forest show if the complex model is worth it. A one-feature rule and Isolation Forest do the same for risk</td></tr>
+<tr><td>MAE, MAPE, R²</td><td>Error in km or tenge, error in %, share of explained variance</td></tr><tr><td>Pinball loss, coverage</td><td>Quality of a range. For an 80% range the coverage should be near 80%</td></tr>
+<tr><td>PR-AUC (main), ROC-AUC</td><td>PR-AUC looks at precision and recall of the rare class. Its random level is the share of positives, 0.293 here</td></tr>
+<tr><td>Two thresholds</td><td>HIGH needs precision of 80%, because it is a serious signal about a seller. MEDIUM needs recall of 75%. Both are chosen on train, out-of-fold. We first tried 85% for HIGH on an earlier version of the data, but it found too few cars</td></tr></table>
+
+<h1>7. System design and architecture</h1>
+<figure><img src="../figures/architecture.png"><figcaption>Figure 4. End-to-end architecture. Solid lines show the data flow. Dashed lines show what training gives to production.</figcaption></figure>
+<ul><li><b>Input.</b> The buyer fills in a form in Streamlit. FastAPI checks types and limits.</li><li><b>Processing.</b> The API uses the same file <i>src/features.py</i> as training, so there is no train/serving skew.</li>
+<li><b>Models.</b> The API loads the versions with the alias "champion" from the MLflow Model Registry. If MLflow is not available, it takes the saved joblib files.</li>
+<li><b>Output.</b> JSON with ranges, risk, reasons and advice. The page shows it as a card.</li><li><b>Monitoring.</b> Every request is saved in the predictions table. <i>monitor.py</i> compares new requests with training data by PSI. PSI above 0.2 means a strong shift and a reason to train again.</li>
+<li><b>Deployment.</b> Docker Compose starts four services: Postgres, MLflow, API and Streamlit. The system also runs without Docker on SQLite.</li></ul>
+<p>In real production the next steps are regular retraining on new ads (with permission of the marketplace), a login for the API and automatic drift checks. These parts are not built yet.</p>
+
+<h1>8. Results</h1>
+<h2>8.1 Model A: mileage range</h2>
+<table class="n"><tr><th>Model</th><th>MAE, km</th><th>MAPE, %</th><th>Pinball</th><th>Coverage, %</th><th>Width, km</th></tr>
+<tr><td>Median by model and year</td><td>61,894</td><td>76.1</td><td>19,986</td><td>71.3</td><td>159,297</td></tr><tr><td>Linear regression</td><td>55,853</td><td>51.5</td><td>17,998</td><td>79.9</td><td>189,632</td></tr><tr><td>Random forest</td><td>55,253</td><td>49.6</td><td>17,769</td><td>79.0</td><td>186,280</td></tr>
+<tr><td>LightGBM quantile, raw</td><td>53,815</td><td>53.0</td><td>17,289</td><td>76.1</td><td>157,271</td></tr><tr class="best"><td>LightGBM quantile, calibrated</td><td>53,815</td><td>53.0</td><td>17,262</td><td>79.7</td><td>170,397</td></tr></table>
+<p>LightGBM has the best MAE and pinball loss. Random forest has a better MAPE. Calibration moved coverage from 76.1% to 79.7%. By age groups it is from 76.8% to 83.2%. The error is still large, because owners drive very differently, and the ad does not show it. So the range is more useful than one number.</p>
+<h2>8.2 Model B: fair price</h2>
+<div class="two"><div style="flex:1"><table class="n"><tr><th>Test 2025, 2026</th><th>MAE, mln ₸</th><th>MAPE, %</th><th>R²</th></tr><tr><td>Ridge</td><td>1.68</td><td>16.0</td><td>0.910</td></tr><tr><td>Random forest</td><td>1.50</td><td>15.5</td><td>0.936</td></tr><tr class="best"><td>LightGBM</td><td>1.45</td><td>14.7</td><td>0.939</td></tr></table></div>
+<div style="flex:1"><table class="n"><tr><th>Ads of 2020, n = 3,742</th><th>MAE, mln ₸</th><th>MAPE, %</th><th>R²</th></tr><tr><td>Kolesa average price</td><td>0.79</td><td>14.6</td><td>0.967</td></tr><tr class="best"><td>LightGBM, 5 folds</td><td>0.67</td><td>10.5</td><td>0.973</td></tr></table></div></div>
+<p>The Kolesa average price exists only in the 2020 dataset, so there we trained the same type of model on 2020 ads. The error is 10.5% against 14.6%. We do not know how Kolesa counts its average, so this comparison is only approximate. The most important features for price are age, model and mileage.</p>
+<h2>8.3 Model C: rollback risk</h2>
+<table class="n"><tr><th>Model</th><th>PR-AUC</th><th>ROC-AUC</th><th>HIGH recall</th><th>HIGH precision</th><th>MEDIUM+ recall</th><th>MEDIUM+ precision</th></tr>
+<tr><td>Rule: only mileage gap</td><td>0.680</td><td>0.874</td><td>13.0%</td><td>75.0%</td><td>72.8%</td><td>65.9%</td></tr><tr><td>Isolation Forest</td><td>0.408</td><td>0.689</td><td>6.0%</td><td>36.3%</td><td>74.6%</td><td>42.9%</td></tr><tr><td>Logistic regression</td><td>0.730</td><td>0.880</td><td>32.4%</td><td>80.9%</td><td>72.0%</td><td>66.9%</td></tr><tr class="best"><td>LightGBM</td><td>0.759</td><td>0.889</td><td>44.7%</td><td>80.4%</td><td>74.6%</td><td>68.2%</td></tr></table>
+<figure><img src="../figures/08_model_c_curves.png" style="width:86%"><figcaption>Figure 5. PR and ROC curves on the test part with simulated rollbacks (485 of 1,655 cars).</figcaption></figure>
+<ul><li>HIGH is raised for 4.5% of honest cars.</li><li>Large cuts are easier. MEDIUM or HIGH finds 91.8% of cuts of 50 to 60%, but only 54.4% of cuts of 30 to 40%.</li><li>Without the price feature PR-AUC falls to 0.723. Without the mileage gap it falls to 0.379.</li></ul>
+<figure><img src="../figures/09_shap.png" style="width:56%"><figcaption>Figure 6. SHAP values [11]. Blue points on the right: low mileage raises the risk.</figcaption></figure>
+<p><b>Real ads without changes.</b> In the test part 85.7% of ads get LOW, 9.3% MEDIUM and 5.0% HIGH. We looked at the top 20. All have mileage much lower than typical, and about half are also cheaper than the fair price. This does not prove fraud. The car could have had a careful owner.</p>
+
+<h1>9. System logic for the user and business</h1>
+<table><tr><th>Level</th><th>Score</th><th>What the buyer should do</th><th>What a marketplace could do</th></tr><tr><td><b>LOW</b></td><td>below 0.42</td><td>Call the seller, do a usual check</td><td>Nothing</td></tr><tr><td><b>MEDIUM</b></td><td>0.42 to 0.72</td><td>Ask for service history, do diagnostics before paying</td><td>Ask the seller for a photo of the odometer or papers</td></tr><tr><td><b>HIGH</b></td><td>0.72 and more</td><td>Do not pay in advance, ask for papers and full diagnostics, or skip the car</td><td>Send to manual moderation</td></tr></table>
+<figure><img src="../figures/app.png" style="width:62%"><figcaption>Figure 7. A real ad with HIGH risk: 80,000 km when the typical value is 196,000 km, and the price is 31% below fair.</figcaption></figure>
+<p>The model does not block anyone automatically. A person makes the decision. The app also has an experimental photo check with CLIP [12], which says what is in the photo and if it looks worn. It does not change the risk score, because our data has no photos.</p>
+
+<h1>10. Limitations</h1>
+<ul><li><b>No real rollback labels.</b> The metrics of model C are for simulated rollbacks. Real sellers may also change the price or choose other cuts, so real quality can be lower.</li><li>Some training ads are probably already rolled back. This can move the normal range down.</li><li>The mileage range is wide, 170 thousand km on average. Small rollbacks are not visible.</li><li>80.3% of ads are Toyota. For other cars the models have less data.</li><li>Prices are from ads, not from real deals.</li><li>Other people collected the data. The biggest dataset has no city, drive or customs fields.</li></ul>
+<h1>11. Conclusion</h1>
+<p>An ordinary ad has enough information for a first check of a car. Our models give a mileage range with honest coverage (79.7% for the goal of 80%), a price with a 14.7% error, and a risk score that is better than one simple rule (0.759 against 0.680). The system runs end to end, from open data to a web page. It helps to choose which cars to check first, and it does not replace a VIN report or diagnostics.</p>
+<p>The most useful next step is a set of cars with known real mileage, for example from service centers. Then model C can be tested on real cases.</p>
+
+<h1>References</h1><ol class="refs">
+<li>NHTSA. Odometer Fraud. <a href="https://www.nhtsa.gov/odometer-fraud">nhtsa.gov/odometer-fraud</a></li><li>NHTSA. Report DOT HS 809 441, 2002. <a href="https://www.nhtsa.gov/sites/nhtsa.dot.gov/files/doths809441.pdf">nhtsa.gov/sites/nhtsa.dot.gov/files/doths809441.pdf</a></li><li>European Parliament. Odometer manipulation in motor vehicles, 2018. <a href="https://oeil.europarl.europa.eu/oeil/en/document-summary?id=1537136">oeil.europarl.europa.eu/oeil/en/document-summary?id=1537136</a></li>
+<li>Forbes.kz. Autocheck.kz: how to check a car before buying. <a href="https://forbes.kz/articles/autocheckkz-kak-proverit-avto-iz-kazahstana-i-rossii-pered-pokupkoy-9e1bbe">forbes.kz</a></li><li>Team-BHP. Cars24 introduces probability-based odometer fraud detection tool. <a href="https://www.team-bhp.com/news/cars24-introduces-probability-based-odometer-fraud-detection-tool">team-bhp.com</a></li><li>Comparing Regression Models Predicting the Price of Used Cars in Big Data. Cal State LA. <a href="https://www.calstatela.edu/sites/default/files/comparing_regression_models_predicting_the_price_of_used_cars_in_big_data.pdf">calstatela.edu</a></li>
+<li>Ke G. et al. LightGBM: A Highly Efficient Gradient Boosting Decision Tree. NeurIPS 2017.</li><li>Koenker R., Bassett G. Regression Quantiles. Econometrica, 1978.</li><li>Romano Y., Patterson E., Candes E. Conformalized Quantile Regression. NeurIPS 2019.</li><li>Liu F. T., Ting K. M., Zhou Z.-H. Isolation Forest. ICDM 2008.</li><li>Lundberg S., Lee S.-I. A Unified Approach to Interpreting Model Predictions. NeurIPS 2017.</li><li>Radford A. et al. Learning Transferable Visual Models From Natural Language Supervision. ICML 2021.</li>
+<li>Kolesa.kz user agreement. <a href="https://kolesa.kz/content/agreement/">kolesa.kz/content/agreement</a></li><li>Dataset: <a href="https://github.com/250183002-ui/toyota-prices-analysis-kolesa-kz">github.com/250183002-ui/toyota-prices-analysis-kolesa-kz</a></li><li>Dataset: <a href="https://github.com/Ilyas1117/Cars_scrapping">github.com/Ilyas1117/Cars_scrapping</a></li><li>Dataset: <a href="https://www.kaggle.com/datasets/mutashevdarkhan/kolesa-cars-2025">kaggle.com/datasets/mutashevdarkhan/kolesa-cars-2025</a></li><li>Dataset: <a href="https://www.kaggle.com/datasets/kusayinzhumabek/kolesa-dataset-2020">kaggle.com/datasets/kusayinzhumabek/kolesa-dataset-2020</a></li></ol>
+</body></html>

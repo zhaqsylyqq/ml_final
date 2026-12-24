@@ -2,7 +2,7 @@
 <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#37474f"/></marker></defs>
 <rect width="1200" height="640" fill="#fff"/>
 <rect x="15" y="15" width="1170" height="285" rx="12" fill="#eef4f3"/>
-<text x="35" y="45" font-size="19" font-weight="bold" fill="#17494d">OFFLINE: collect data and train</text>
+<text x="35" y="45" font-size="19" font-weight="bold" fill="#17494d">OFFLINE: prepare data and train</text>
 <rect x="15" y="330" width="1170" height="295" rx="12" fill="#fbf1ea"/>
 <text x="35" y="360" font-size="19" font-weight="bold" fill="#8a4513">ONLINE: check one ad</text>
 <g fill="#fff" stroke="#17494d" stroke-width="2">
@@ -12,15 +12,15 @@
 <rect x="35" y="390" width="165" height="90" rx="8"/><rect x="250" y="390" width="180" height="90" rx="8"/><rect x="490" y="390" width="190" height="90" rx="8"/>
 <rect x="740" y="390" width="190" height="90" rx="8"/><rect x="985" y="390" width="180" height="90" rx="8"/><rect x="250" y="525" width="180" height="80" rx="8"/><rect x="985" y="525" width="180" height="80" rx="8"/></g>
 <g font-size="17" font-weight="bold" fill="#1b2a30" text-anchor="middle">
-<text x="117" y="105">kolesa.kz</text><text x="340" y="100">Collector</text><text x="340" y="220">Database</text><text x="585" y="105">Feature code</text><text x="835" y="105">train.py</text><text x="1075" y="105">MLflow</text>
+<text x="117" y="105">Open datasets</text><text x="340" y="100">prepare_data.py</text><text x="340" y="220">Table of ads</text><text x="585" y="105">Feature code</text><text x="835" y="105">train.py</text><text x="1075" y="105">MLflow</text>
 <text x="117" y="425">Buyer</text><text x="340" y="425">Streamlit</text><text x="585" y="425">FastAPI</text><text x="835" y="425">Models A, B, C</text><text x="1075" y="425">Decision</text><text x="340" y="558">Result card</text><text x="1075" y="558">Predictions table</text></g>
 <g font-size="14" fill="#455a64" text-anchor="middle">
-<text x="117" y="130">public ads</text><text x="340" y="123">slow requests,</text><text x="340" y="142">no phones or names</text><text x="340" y="243">SQLite / Postgres</text><text x="340" y="262">listings, image_features</text>
-<text x="585" y="135">src/features.py</text><text x="585" y="165">table: age, engine,</text><text x="585" y="184">region, km/year</text><text x="585" y="210">photos: CLIP</text><text x="585" y="236">text: seller words</text><text x="585" y="262">(same code online)</text>
+<text x="117" y="130">4 sets of Kolesa ads</text><text x="340" y="123">download, check,</text><text x="340" y="142">join, remove copies</text><text x="340" y="243">listings.csv</text><text x="340" y="262">+ table in database</text>
+<text x="585" y="135">src/features.py</text><text x="585" y="165">cleaning rules,</text><text x="585" y="184">age, km per year,</text><text x="585" y="210">categories to one</text><text x="585" y="236">language</text><text x="585" y="262">(same code online)</text>
 <text x="835" y="135">baselines + LightGBM</text><text x="835" y="165">A: mileage range</text><text x="835" y="190">B: fair price</text><text x="835" y="215">C: rollback risk</text><text x="835" y="245">out-of-fold features</text>
 <text x="1075" y="135">all runs, metrics</text><text x="1075" y="165">Model Registry</text><text x="1075" y="190">versions</text><text x="1075" y="215">alias "champion"</text>
-<text x="117" y="450">pastes the link</text><text x="340" y="450">web page</text><text x="585" y="450">POST /analyze</text><text x="585" y="468">reads ad + photos</text><text x="835" y="450">loaded as champion</text><text x="1075" y="450">LOW / MEDIUM / HIGH</text><text x="1075" y="468">+ top 3 reasons</text>
-<text x="340" y="580">ranges, risk, advice</text><text x="1075" y="580">drift check, retrain</text></g>
+<text x="117" y="450">fills in the ad</text><text x="340" y="450">web page</text><text x="585" y="450">POST /analyze</text><text x="585" y="468">checks the input</text><text x="835" y="450">loaded as champion</text><text x="1075" y="450">LOW / MEDIUM / HIGH</text><text x="1075" y="468">+ top 3 reasons</text>
+<text x="340" y="580">ranges, risk, advice</text><text x="1075" y="580">Postgres / SQLite, drift</text></g>
 <g stroke="#37474f" stroke-width="2.2" fill="none" marker-end="url(#a)">
 <path d="M200 115H248"/><path d="M340 160V188"/><path d="M430 235H488"/><path d="M680 175H738"/><path d="M930 175H983"/>
 <path d="M200 435H248"/><path d="M430 435H488"/><path d="M680 435H738"/><path d="M930 435H983"/>

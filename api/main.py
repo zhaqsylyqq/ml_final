@@ -29,7 +29,7 @@ class Car(BaseModel):
     fuel: str | None = "бензин"
     gearbox: str | None = "автомат"
     drive: str | None = "передний привод"
-    wheel: str = "слева"
+    wheel: str | None = "слева"
     color: str | None = None
     customs: str | None = "Да"
     city: str | None = "Алматы"

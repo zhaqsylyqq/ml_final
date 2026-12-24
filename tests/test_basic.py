@@ -74,3 +74,17 @@ def test_api(monkeypatch):
     assert client.post("/analyze", json={"model": "Ferrari"}).status_code == 422
     assert client.post("/analyze", json={"mileage": -5}).status_code == 422
     assert len(client.get("/examples").json()) == 3
+
+
+def test_api_examples():
+    # all demo examples must work through the real api
+    from fastapi.testclient import TestClient
+    from api.main import app
+    client = TestClient(app)
+    examples = client.get("/examples").json()
+    levels = []
+    for e in examples:
+        r = client.post("/analyze", json=e["car"])
+        assert r.status_code == 200, r.text
+        levels.append(r.json()["risk"]["level"])
+    assert levels == ["LOW", "HIGH", "HIGH"]

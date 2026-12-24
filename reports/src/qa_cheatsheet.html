@@ -1,0 +1,44 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Q&A cheat sheet</title><style>
+@page{size:A4;margin:14mm 15mm}body{font:10.4pt/1.42 Arial;color:#1b2a30}h1{font-size:18pt;color:#17494d;margin:0 0 2mm}h2{font-size:12.5pt;color:#17494d;margin:5mm 0 1.5mm;break-after:avoid}
+.q{margin:0 0 2.6mm;break-inside:avoid}.q b{display:block}ul{margin:1mm 0;padding-left:5mm}</style>
+<h1>Q&A cheat sheet</h1><p>Odometer Fraud Risk & Fair Price. Zhaxylyk Abdimutalipov, Yerkezhan Kydyrbek. Short answers for the 3 minute Q&A.</p>
+<h2>Numbers to remember</h2><ul><li><b>Data:</b> 4 open datasets, 11,947 ads of 2025-2026 → 8,932 after cleaning, 36 models, 80.3% Toyota. Plus 3,780 ads of 2020 only for model A. Train 7,145, test 1,787.</li>
+<li><b>Model A:</b> MAE 61.9 (median) → 53.8 thousand km. Coverage 76.1% → 79.7% after calibration. Mean width 170 thousand km.</li>
+<li><b>Model B:</b> MAPE 14.7%, MAE 1.45 mln tenge, R² 0.939. On 2020 ads: 10.5% vs 14.6% of Kolesa average price.</li>
+<li><b>Model C:</b> PR-AUC 0.293 random → 0.680 rule → 0.730 logistic → 0.759 LightGBM. ROC-AUC 0.889.</li>
+<li><b>HIGH:</b> precision 80.4%, recall 44.7%, false alarm 4.5%. <b>MEDIUM or HIGH:</b> recall 74.6%, precision 68.2%.</li><li><b>Real ads:</b> LOW 85.7%, MEDIUM 9.3%, HIGH 5.0%. <b>Thresholds:</b> 0.42 and 0.72.</li></ul>
+<h2>Data</h2>
+<div class="q"><b>Where is the data from? Did you collect it?</b>No, we didnt collect it. These are ads from Kolesa in 4 open datasets, published by other people on GitHub and Kaggle. Rules of kolesa.kz forbid automatic collection without permission. Our own work is the check, cleaning and joining of the data, and the models.</div>
+<div class="q"><b>Can you use these datasets?</b>One has MIT license, two have no license file, one is "unknown". A license of the uploader doesnt cancel the rights of Kolesa. So we use them only for study, we dont publish copies, only links and the download script. For a real product we need permission of Kolesa.</div>
+<div class="q"><b>How did you check the data?</b>We compared median mileage by age in different datasets: 188, 180 and 178 thousand km at 10 years. One big dataset we rejected: 25.1% of its mileage was age × 12,142.857, and "year" was the first year of the generation.</div>
+<div class="q"><b>Why do you add ads of 2020?</b>How much people drive changes slowly, prices change fast. So 2020 is only for model A. On cross-validation the error went 53.7 → 53.4 thousand km, a small help. The test has only ads of 2025-2026.</div>
+<div class="q"><b>Why 80/20 split and stratified?</b>Test must have the same share of each car model as train. If some model is only in train, we cant check it.</div>
+<div class="q"><b>Why log of price and mileage?</b>An error of 10% then costs the same for a cheap and an expensive car. Price has a long right tail (skew 2.38), after log its −0.33. For mileage log doesnt make it more normal, we use it because errors in % matter.</div>
+<div class="q"><b>How do you encode categories?</b>LightGBM takes categories directly and looks for the best split of groups. For linear models and random forest we use one-hot.</div>
+<h2>Model A: mileage range</h2>
+<div class="q"><b>What is quantile regression?</b>Usual regression predicts the mean. Quantile regression predicts a value so that a given share of cars is below it. q10 = only 10% of such cars have less mileage. So we get a range, not one number.</div>
+<div class="q"><b>What is pinball loss?</b>The loss for quantiles. If real y is above the prediction: q × (y − p). If below: (1 − q) × (p − y). For q = 0.1 a prediction that is too high costs 9 times more, so the model goes down to the 10% line. For q = 0.5 its half of MAE.</div>
+<div class="q"><b>What is interval coverage?</b>Share of test cars inside [q10, q90]. For an 80% range it should be close to 80%. Narrow range with low coverage is overconfident.</div>
+<div class="q"><b>What is calibration here?</b>We look at out-of-fold errors and make the range wider by one number (3.4%), so 80% of cars are inside. Its the idea of conformal prediction.</div>
+<div class="q"><b>Why LightGBM?</b>Gradient boosting on trees: each new tree fixes the errors of the previous ones. Good on tables with mixed types, finds nonlinear effects, works with missing values and has quantile loss. Fast on a laptop.</div>
+<div class="q"><b>Boosting vs random forest?</b>Forest: many deep trees in parallel, then average, it lowers variance. Boosting: small trees one after another, it lowers bias.</div>
+<h2>Model C: rollback risk</h2>
+<div class="q"><b>You have no real labels. Why is the synthetic test valid?</b>We take real ads and cut mileage by 30-60%, the same thing a cheater does. The price stays. So we know the answer and can measure recall. Cars are chosen at random without looking at mileage, else the label would leak.</div>
+<div class="q"><b>What are the limits of this test?</b>Real sellers can also change the price, and choose other cut sizes. Some "honest" ads are probably already rolled back, so labels have noise. So our metrics are for simulated rollbacks, not for real fraud.</div>
+<div class="q"><b>What is data leakage and out-of-fold?</b>Leakage = the model sees information that it will not have in real life. If model A predicts cars it was trained on, the gap looks too small. So train is split in 5 parts, and each part gets predictions from models trained on the other 4.</div>
+<div class="q"><b>PR-AUC vs ROC-AUC?</b>ROC-AUC = chance that a random rolled back car has a higher score than a random honest car. With few positives it can look too good. PR-AUC looks at precision and recall of the positive class. Its baseline is the share of positives, not 0.5.</div>
+<div class="q"><b>Why two thresholds?</b>HIGH needs high precision, because we accuse a seller. MEDIUM needs recall, it only asks the buyer to check more.</div>
+<div class="q"><b>What is IsolationForest?</b>No labels. Random splits isolate strange points faster, so a short path means anomaly. It finds rare cars, but rare is not the same as rolled back. Thats why its a baseline.</div>
+<div class="q"><b>What is SHAP?</b>Shapley values from game theory. The prediction is divided between features fairly: how much each one moved the score from the average. We show the top 3 as reasons.</div>
+<div class="q"><b>Can you call someone a cheater by this score?</b>No. Its a hint where to check more. The decision is made by a person after diagnostics.</div>
+<div class="q"><b>Why did you not take 85% precision for HIGH?</b>We tried it first on an earlier version of the data, and HIGH found only about 15% of rollbacks. So we took 80%. The threshold itself is chosen on train, out-of-fold.</div>
+<div class="q"><b>Mean error of 53.8 thousand km is big. Is the model bad?</b>One number is hard to guess, because owners drive differently. Thats why we use the range. The model is useful when the mileage is far outside the range.</div>
+<h2>Photo check: CLIP (experiment)</h2>
+<div class="q"><b>What is CLIP zero-shot?</b>CLIP was trained on pairs of picture and text, so both live in one vector space. We write prompts like "a worn steering wheel" and "a clean steering wheel" and check which one is closer to the photo. No training on our photos.</div>
+<div class="q"><b>Why are photos not in the risk score?</b>Open datasets have no photos, so we cant train or test it. Its only an extra tab in the app.</div>
+<h2>System</h2>
+<div class="q"><b>What is MLflow Model Registry?</b>Storage of model versions. Alias "champion" points to the version in use. API loads champion, so we can change or roll back a model without changing code.</div>
+<div class="q"><b>What is train/serving skew?</b>When features in production are counted in another way than in training. We use one file src/features.py in both places.</div>
+<div class="q"><b>How do you see that the model got old?</b>Every request is saved in the predictions table (Postgres in docker, SQLite without it). We compare price and mileage there with train by PSI. PSI above 0.2 means a strong shift, then retrain.</div>
+<div class="q"><b>MAE, MAPE, R²?</b>MAE = mean absolute error in tenge or km. MAPE = mean error in %. It can be big for cars with small mileage. R² = share of variance explained by the model, 1 is perfect, 0 is the same as the mean.</div>
+</html>

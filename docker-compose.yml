@@ -1,6 +1,7 @@
 services:
   postgres:
     image: postgres:16-alpine
+    mem_limit: 300m
     environment:
       POSTGRES_USER: kolesa
       POSTGRES_PASSWORD: kolesa
@@ -15,9 +16,12 @@ services:
   mlflow:
     image: kolesa-app
     build: .
+    mem_limit: 1500m   # limits, so the stack cant eat all memory of docker
     command: >
-      mlflow server --host 0.0.0.0 --port 5000 --allowed-hosts "*"
+      mlflow server --host 0.0.0.0 --port 5000 --workers 1 --allowed-hosts "*"
       --backend-store-uri sqlite:////mlflow/mlflow.db --artifacts-destination /mlflow/mlartifacts
+    environment:
+      MLFLOW_SERVER_ENABLE_JOB_EXECUTION: "false"
     volumes:
       - ./mlflow.db:/mlflow/mlflow.db
       - ./mlartifacts:/mlflow/mlartifacts
@@ -30,6 +34,7 @@ services:
 
   api:
     image: kolesa-app
+    mem_limit: 2g
     environment:
       DATABASE_URL: postgresql+psycopg2://kolesa:kolesa@postgres:5432/kolesa
       MLFLOW_TRACKING_URI: http://mlflow:5000
@@ -45,6 +50,7 @@ services:
 
   streamlit:
     image: kolesa-app
+    mem_limit: 500m
     command: streamlit run app/streamlit_app.py --server.address 0.0.0.0 --server.headless true
     environment:
       API_URL: http://api:8000

@@ -34,6 +34,7 @@ def tenge(x):
 
 
 def call_api(car):
+    st.session_state.pop("result", None)  # dont show the old result if there is an error
     try:
         r = requests.post(f"{API_URL}/analyze", json=car, timeout=30)
     except requests.RequestException:
