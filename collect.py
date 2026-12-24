@@ -3,6 +3,7 @@
 #   python collect.py --pilot        2 pages, 30 ads, save raw html
 #   python collect.py --lists        list pages -> data/cards.jsonl
 #   python collect.py --ads          ad pages -> data/ads.jsonl (slow, can be stopped any time)
+#   python collect.py --html FOLDER  list pages saved by hand from the browser -> data/cards.jsonl
 #   python collect.py --photos       small photos -> data/photos
 #   python collect.py --clip         photos -> data/image_features.csv + data/image_embeddings.npz
 #   python collect.py --build        jsonl -> data/listings.csv + database
@@ -77,6 +78,25 @@ def collect_lists(fetcher, max_pages, threads):
             pass
 
 
+def read_saved_pages(folder):
+    # pages that we opened and saved by hand (Ctrl+S, "HTML only")
+    from src.service import find_model
+    seen = {a["ad_id"] for a in read_jsonl(CARDS)}
+    for name in sorted(os.listdir(folder)):
+        if not name.lower().endswith((".html", ".htm")):
+            continue
+        with open(os.path.join(folder, name), encoding="utf-8", errors="ignore") as f:
+            ads = parse_list(f.read(), None)
+        new = []
+        for a in ads:
+            a["model"] = find_model(a["title"])
+            if a["model"] and a["ad_id"] not in seen:
+                seen.add(a["ad_id"])
+                new.append(a)
+        append_jsonl(CARDS, new)
+        print(f"{name}: {len(ads)} ads, {len(new)} new, total {len(seen)}")
+
+
 def collect_ads(fetcher, limit, threads):
     done = {a["ad_id"] for a in read_jsonl(ADS)}
     ids = [c["ad_id"] for c in read_jsonl(CARDS) if c["ad_id"] not in done]
@@ -127,7 +147,10 @@ def build():
     cards = pd.DataFrame(read_jsonl(CARDS)).drop_duplicates("ad_id").set_index("ad_id")
     cards["description"] = cards["card_text"]
     cards["has_page"] = 0
-    pages = pd.DataFrame([a for a in read_jsonl(ADS) if a]).drop_duplicates("ad_id").set_index("ad_id")
+    page_cols = ["ad_id", "generation", "drive", "customs", "publish_date", "is_new", "year", "price", "city", "body",
+                 "engine_l", "fuel", "mileage", "gearbox", "wheel", "color", "description"]
+    pages = pd.DataFrame([a for a in read_jsonl(ADS) if a], columns=page_cols)
+    pages = pages.drop_duplicates("ad_id").set_index("ad_id")
     pages = pages[pages.index.isin(cards.index)]
     # ad page has more details, so it wins. card is used where we have no page
     for col in ["generation", "drive", "customs", "publish_date", "is_new"]:
@@ -228,6 +251,7 @@ if __name__ == "__main__":
     parser.add_argument("--pilot", action="store_true")
     parser.add_argument("--lists", action="store_true")
     parser.add_argument("--ads", action="store_true")
+    parser.add_argument("--html")
     parser.add_argument("--photos", action="store_true")
     parser.add_argument("--clip", action="store_true")
     parser.add_argument("--build", action="store_true")
@@ -248,6 +272,8 @@ if __name__ == "__main__":
             collect_ads(fetcher, args.limit, args.threads)
     except Blocked as e:
         print("site blocks us, stop here and use what we have:", e)
+    if args.html:
+        read_saved_pages(args.html)
     if args.photos:
         from src.photos import download_photos
         download_photos(all_photos())

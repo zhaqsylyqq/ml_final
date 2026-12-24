@@ -16,3 +16,7 @@ mlflow_tmp/
 mlartifacts/
 data/photo_scores.csv
 data/eval_cache.joblib
+data/open/
+data/image_embeddings.npz
+data/image_features.csv
+data/listings.csv
