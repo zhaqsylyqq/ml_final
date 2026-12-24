@@ -57,8 +57,10 @@ class ClipModel:
 
     def scores(self, vecs):
         types = (100 * vecs @ self.type_vecs.T).softmax(-1)
-        wear_in = (100 * vecs @ self.wear_in.T).softmax(-1)[:, 0]
-        wear_out = (100 * vecs @ self.wear_out.T).softmax(-1)[:, 0]
+        # wear score = how much closer the photo is to "worn" than to "clean" text
+        # (difference, not softmax: softmax was almost always 0.00)
+        wear_in = 100 * (vecs @ self.wear_in[0] - vecs @ self.wear_in[1])
+        wear_out = 100 * (vecs @ self.wear_out[0] - vecs @ self.wear_out[1])
         return types.cpu().numpy(), wear_in.cpu().numpy(), wear_out.cpu().numpy()
 
 

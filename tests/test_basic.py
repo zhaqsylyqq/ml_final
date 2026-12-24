@@ -69,3 +69,11 @@ def test_simulation():
     assert (honest["mileage"] == 150000).all()
     assert cut["mileage"].between(59000, 106000).all()
     assert np.allclose(cut["km_per_year"], cut["mileage"] / 10)
+
+
+def test_psi():
+    from monitor import psi
+    rng = np.random.default_rng(0)
+    a = rng.normal(0, 1, 5000)
+    assert psi(a, rng.normal(0, 1, 5000)) < 0.05
+    assert psi(a, rng.normal(1, 1, 5000)) > 0.2

@@ -7,6 +7,7 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
 from src.db import log_prediction
+from src.photos import choose_photos
 from src.scraper import ad_id_from_url
 from src.service import analyze, fetch_ad, fetch_photos, load_examples, load_models
 
@@ -80,7 +81,7 @@ def analyze_ad(req: Request):
         result = analyze(ad, models, photo_row, emb)
     except ValueError as e:
         raise HTTPException(422, str(e))
-    result["photos"] = ad.get("photos", [])[:5]
+    result["photos"] = choose_photos(ad.get("photos", []))[:8]
     result["photos_used"] = photo_row is not None
     save_to_db(ad, result)
     return result

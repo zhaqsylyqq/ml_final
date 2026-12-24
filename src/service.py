@@ -12,6 +12,7 @@ import requests
 from PIL import Image
 
 from src.features import make_features
+from src.photos import choose_photos
 from src.risk import MIN_AGE, risk_features
 from src.scraper import BASE, HEADERS, MODELS, parse_ad
 
@@ -71,9 +72,9 @@ def fetch_ad(ad_id):
     return ad
 
 
-def fetch_photos(urls, limit=5):
+def fetch_photos(urls):
     images = []
-    for url in urls[:limit]:
+    for url in choose_photos(urls):
         try:
             r = requests.get(url, headers=HEADERS, timeout=10)
             images.append(Image.open(io.BytesIO(r.content)).convert("RGB"))

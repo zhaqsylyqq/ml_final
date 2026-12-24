@@ -1,7 +1,8 @@
 # Final project. 23B031056 Abdimutalipov Zhaxylyk, 23B030302 Kydyrbek Yerkezhan
-# download small photo previews (up to 5 per ad)
+# download small photo previews (up to 8 per ad)
 
 import os
+import re
 from concurrent.futures import ThreadPoolExecutor
 
 import requests
@@ -9,7 +10,7 @@ import requests
 from src.scraper import HEADERS
 
 PHOTO_DIR = "data/photos"
-MAX_PHOTOS = 5
+MAX_PHOTOS = 8
 
 session = requests.Session()
 session.headers.update(HEADERS)
@@ -17,8 +18,17 @@ adapter = requests.adapters.HTTPAdapter(pool_connections=8, pool_maxsize=8, max_
 session.mount("https://", adapter)
 
 
-def photo_path(ad_id, i):
-    return f"{PHOTO_DIR}/{ad_id}_{i}.jpg"
+def choose_photos(urls):
+    # first photos are mostly exterior, interior is later. so take photos evenly from the whole gallery
+    if len(urls) <= MAX_PHOTOS:
+        return urls
+    step = (len(urls) - 1) / (MAX_PHOTOS - 1)
+    return [urls[round(i * step)] for i in range(MAX_PHOTOS)]
+
+
+def photo_path(ad_id, url):
+    number = re.search(r"/(\d+)-320x240", url).group(1)
+    return f"{PHOTO_DIR}/{ad_id}_{number}.jpg"
 
 
 def download_one(task):
@@ -37,12 +47,13 @@ def download_one(task):
     return True
 
 
-def download_photos(cards, threads=8):
+def download_photos(photos, threads=8):
+    # photos: ad_id -> list of urls
     os.makedirs(PHOTO_DIR, exist_ok=True)
     tasks = []
-    for c in cards:
-        for i, url in enumerate(c["photos"][:MAX_PHOTOS]):
-            tasks.append((url, photo_path(c["ad_id"], i)))
+    for ad_id, urls in photos.items():
+        for url in choose_photos(urls):
+            tasks.append((url, photo_path(ad_id, url)))
     ok = 0
     with ThreadPoolExecutor(threads) as pool:
         for i, good in enumerate(pool.map(download_one, tasks)):

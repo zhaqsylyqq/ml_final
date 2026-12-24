@@ -153,17 +153,26 @@ def build():
     print(df["model"].value_counts().to_string())
 
 
+def all_photos():
+    # ad page has the full gallery, card has only first 5 photos
+    photos = {c["ad_id"]: c["photos"] for c in read_jsonl(CARDS)}
+    for ad in read_jsonl(ADS):
+        if ad and ad["ad_id"] in photos and len(ad["photos"]) > 0:
+            photos[ad["ad_id"]] = ad["photos"]
+    return photos
+
+
 def clip_step():
     import numpy as np
     from src.clip_features import ClipModel, aggregate, load_image
-    from src.photos import MAX_PHOTOS, photo_path
+    from src.photos import choose_photos, photo_path
 
     clip = ClipModel()
     tasks = []
-    for c in read_jsonl(CARDS):
-        for i in range(MAX_PHOTOS):
-            if os.path.exists(photo_path(c["ad_id"], i)):
-                tasks.append((c["ad_id"], i))
+    for ad_id, urls in all_photos().items():
+        for url in choose_photos(urls):
+            if os.path.exists(photo_path(ad_id, url)):
+                tasks.append((ad_id, url))
     print("photos for clip:", len(tasks), flush=True)
 
     def load(task):
@@ -193,7 +202,7 @@ def clip_step():
 
     # one row per photo, we need it to choose example photos for slides
     ids = np.array([k[0] for k in keys])
-    photo_df = pd.DataFrame({"ad_id": ids, "photo": [k[1] for k in keys],
+    photo_df = pd.DataFrame({"ad_id": ids, "photo": [photo_path(*k) for k in keys],
                              "type": [clip.type_names[i] for i in types.argmax(1)],
                              "type_prob": types.max(1).round(3), "wear_in": wear_in.round(4), "wear_out": wear_out.round(4)})
     photo_df.to_csv("data/photo_scores.csv", index=False)
@@ -241,7 +250,7 @@ if __name__ == "__main__":
         print("site blocks us, stop here and use what we have:", e)
     if args.photos:
         from src.photos import download_photos
-        download_photos(read_jsonl(CARDS))
+        download_photos(all_photos())
     if args.clip:
         clip_step()
     if args.build:

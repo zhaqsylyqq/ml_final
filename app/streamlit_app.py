@@ -96,8 +96,9 @@ if r:
     st.info(r["advice"])
 
     if r["photos"]:
-        cols = st.columns(5)
-        for col, src in zip(cols, r["photos"]):
+        cols = st.columns(4)
+        for i, src in enumerate(r["photos"]):
+            col = cols[i % 4]
             if src.startswith("http"):
                 col.image(src)
             elif os.path.exists(src):
