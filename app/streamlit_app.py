@@ -7,11 +7,13 @@ import requests
 import streamlit as st
 
 API_URL = os.getenv("API_URL", "http://127.0.0.1:8000")
+API_KEY = os.getenv("API_KEY")
+HEADERS = {"X-API-Key": API_KEY} if API_KEY else {}
 COLORS = {"LOW": "#2e7d32", "MEDIUM": "#b75a00", "HIGH": "#b71c1c"}
 
 # label in the form -> value like in the data
 BODY = {"sedan": "седан", "SUV / crossover": "внедорожник", "hatchback": "хэтчбек", "wagon": "универсал", "other": "минивэн"}
-FUEL = {"petrol": "бензин", "gas + petrol": "газ-бензин", "diesel": "дизель", "hybrid": "гибрид"}
+FUEL = {"petrol": "бензин", "gas + petrol": "газ-бензин", "diesel": "дизель", "hybrid": "гибрид", "electric": "электричество"}
 GEARBOX = {"automatic": "автомат", "manual": "механика", "CVT": "вариатор", "robot": "робот"}
 DRIVE = {"front": "передний привод", "full": "полный привод", "rear": "задний привод"}
 WHEEL = {"left": "слева", "right": "справа"}
@@ -36,7 +38,7 @@ def tenge(x):
 def call_api(car):
     st.session_state.pop("result", None)  # dont show the old result if there is an error
     try:
-        r = requests.post(f"{API_URL}/analyze", json=car, timeout=30)
+        r = requests.post(f"{API_URL}/analyze", json=car, headers=HEADERS, timeout=30)
     except requests.RequestException:
         st.error("API is not running")
         return
@@ -73,6 +75,7 @@ with tab_example:
 with tab_form:
     with st.form("car_form"):
         c1, c2, c3, c4 = st.columns(4)
+        # 100+ car models: start typing in the box to find one
         model = c1.selectbox("Model", info["models"], index=info["models"].index("Toyota Camry"))
         year = c2.number_input("Year", 1985, 2026, 2015)
         price = c3.number_input("Price, tenge", 300000, 100000000, 9500000, 100000)
@@ -99,7 +102,7 @@ with tab_photo:
         left.image(photo)
         with st.spinner("CLIP is thinking..."):
             try:
-                r = requests.post(f"{API_URL}/photo-check", files={"file": photo.getvalue()}, timeout=120)
+                r = requests.post(f"{API_URL}/photo-check", files={"file": photo.getvalue()}, headers=HEADERS, timeout=120)
                 if r.status_code == 200:
                     p = r.json()
                     right.metric("On the photo", p["photo_type"].replace("_", " "))

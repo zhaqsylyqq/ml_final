@@ -4,16 +4,16 @@
     "note": "real ad, typical mileage",
     "car": {
       "model": "Toyota Camry",
-      "year": 2019,
-      "price": 12700000,
-      "mileage": 130000,
+      "year": 2016,
+      "price": 9600000,
+      "mileage": 200000,
       "engine_l": 2.5,
       "body": "седан",
       "fuel": "бензин",
       "gearbox": "автомат",
       "drive": null,
-      "wheel": "слева",
-      "color": null,
+      "wheel": null,
+      "color": "черный",
       "customs": null,
       "city": null
     }
@@ -22,39 +22,39 @@
     "name": "2. Suspicious real ad",
     "note": "real ad with the highest risk in the test part (not proven fraud)",
     "car": {
-      "model": "Toyota Camry",
-      "year": 2015,
-      "price": 6800000,
-      "mileage": 80000,
-      "engine_l": 2.5,
-      "body": "седан",
-      "fuel": "бензин",
-      "gearbox": "автомат",
-      "drive": null,
-      "wheel": null,
-      "color": "серебристый",
-      "customs": null,
-      "city": null
-    }
-  },
-  {
-    "name": "3. Our rollback",
-    "note": "real ad with 250000 km, we cut the mileage by 55%",
-    "car": {
-      "model": "Toyota Highlander",
-      "year": 2013,
-      "price": 12850000,
-      "mileage": 112000,
-      "engine_l": 3.5,
-      "body": "кроссовер",
-      "fuel": "бензин",
+      "model": "Toyota Land Cruiser Prado",
+      "year": 2018,
+      "price": 20000000,
+      "mileage": 46506,
+      "engine_l": 2.8,
+      "body": "внедорожник",
+      "fuel": "дизель",
       "gearbox": "автомат",
       "drive": null,
       "wheel": null,
       "color": "белый",
       "customs": null,
       "city": null
+    }
+  },
+  {
+    "name": "3. Our rollback",
+    "note": "real ad with 138000 km, we cut the mileage by 55%",
+    "car": {
+      "model": "Hyundai Accent",
+      "year": 2018,
+      "price": 6200000,
+      "mileage": 62000,
+      "engine_l": 1.6,
+      "body": "Седан",
+      "fuel": "petrol",
+      "gearbox": "automatic",
+      "drive": "Передний привод",
+      "wheel": "Слева",
+      "color": "белый металлик",
+      "customs": null,
+      "city": "Уральск"
     },
-    "true_mileage": 250000
+    "true_mileage": 138000
   }
 ]

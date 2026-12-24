@@ -23,7 +23,8 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - run: pip install -r requirements.txt pytest httpx ruff
+      - run: pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -r requirements-train.txt pytest==9.2.0 httpx==0.29.0 ruff==0.17.8
       - name: Code style
         run: ruff check .
       - name: Tests

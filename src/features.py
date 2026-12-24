@@ -10,7 +10,7 @@ YEAR_NOW = 2026
 CAT_COLS = ["model", "body", "fuel", "gearbox", "drive", "wheel", "color", "customs", "region"]
 NUM_COLS_A = ["age", "engine_l"]
 FEATURES_A = NUM_COLS_A + CAT_COLS
-FEATURES_B = ["age", "engine_l", "log_mileage", "km_per_year"] + CAT_COLS
+FEATURES_B = ["age", "engine_l", "log_mileage", "km_per_year", "market_year"] + CAT_COLS
 
 BIG_CITIES = ["Алматы", "Астана", "Шымкент", "Караганда", "Актобе", "Атырау", "Актау", "Тараз", "Павлодар",
               "Усть-Каменогорск", "Семей", "Костанай", "Кызылорда", "Уральск", "Петропавловск", "Кокшетау",
@@ -18,10 +18,12 @@ BIG_CITIES = ["Алматы", "Астана", "Шымкент", "Караган�
 
 BODY_MAP = {"внедорожник": "suv", "кроссовер": "suv", "седан": "sedan", "лифтбек": "hatchback",
             "хэтчбек": "hatchback", "хетчбек": "hatchback", "универсал": "wagon"}
-FUEL_MAP = [("газ-бензин", "gas-petrol"), ("гибрид", "hybrid"), ("дизель", "diesel"), ("бензин", "petrol"),
+FUEL_MAP = [("газ-бензин", "gas-petrol"), ("petrol-gas", "gas-petrol"), ("hybrid", "hybrid"), ("diesel", "diesel"),
+            ("petrol", "petrol"), ("gas", "gas-petrol"), ("гибрид", "hybrid"), ("дизель", "diesel"), ("бензин", "petrol"),
             ("электр", "electric"), ("газ", "gas-petrol")]
 GEAR_MAP = [("механ", "manual"), ("автомат", "auto"), ("акпп", "auto"), ("типтроник", "auto"),
-            ("вариатор", "cvt"), ("робот", "robot")]
+            ("вариатор", "cvt"), ("робот", "robot"),
+            ("manual", "manual"), ("auto", "auto"), ("cvt", "cvt"), ("robot", "robot")]
 WHEEL_MAP = [("справа", "right"), ("слева", "left")]
 DRIVE_MAP = [("передн", "front"), ("задн", "rear"), ("полн", "full")]
 
@@ -53,9 +55,9 @@ def map_region(city):
     return "other"
 
 
-def clean_listings(df, min_ads=40):
+def clean_listings(df, min_ads=1):
     # domain rules. returns clean df and the log of steps for the report
-    log = [("ads of our models", len(df))]
+    log = [("all ads", len(df))]
     df = df[df["mileage"].notna()]
     log.append(("mileage is given", len(df)))
 
@@ -63,11 +65,16 @@ def clean_listings(df, min_ads=40):
     df = df[df["year"].between(1985, YEAR_NOW)]
     log.append(("normal price and year", len(df)))
 
-    # reposts: the same car published again, sometimes with a new price
-    dup = df.duplicated(["model", "year", "mileage", "price"], keep="first")
+    # reposts: the same car published again, sometimes with a new price or in another dataset
+    df = df.sort_values(["snap_year", "price"], ascending=[False, True], kind="stable")
     not_round = df["mileage"] % 1000 != 0
-    dup = dup | (not_round & df.duplicated(["model", "year", "mileage"], keep="first"))
+    dup = not_round & df.duplicated(["model", "year", "mileage"], keep="first")
     df = df[~dup]
+    # round mileage: we call it a repost only if the price is also close (15%)
+    df = df.sort_values(["model", "year", "mileage", "engine_l", "price"], kind="stable")
+    same = (df[["model", "year", "mileage"]] == df[["model", "year", "mileage"]].shift()).all(axis=1)
+    close = df["price"] / df["price"].shift() < 1.15
+    df = df[~(same & close)].sort_index()
     log.append(("without reposts", len(df)))
 
     # 111111, 123456 are not real numbers. "250" means 250 thousand, but we cant be sure
@@ -77,9 +84,9 @@ def clean_listings(df, min_ads=40):
     df = df[~fake & df["mileage"].between(1000, 900_000) & ~(old_car & (df["mileage"] < 5000))]
     log.append(("normal mileage", len(df)))
 
-    count = df.groupby("model")["model"].transform("size")
-    df = df[count >= min_ads]
-    log.append((f"models with {min_ads}+ ads", len(df)))
+    if min_ads > 1:
+        count = df.groupby("model")["model"].transform("size")
+        df = df[count >= min_ads]
     return df.reset_index(drop=True), log
 
 
@@ -93,6 +100,7 @@ def make_features(df):
     out["mileage"] = df["mileage"].astype(float)
     # age on the day when the dataset was collected. for a new request its the current year
     now = df["snap_year"].astype(float) if "snap_year" in df.columns else YEAR_NOW
+    out["market_year"] = now  # prices grow every year
     out["age"] = (now - out["year"]).clip(lower=0)
     out["engine_l"] = pd.to_numeric(df["engine_l"], errors="coerce").astype(float)
     out["body"] = df["body"].map(map_body)

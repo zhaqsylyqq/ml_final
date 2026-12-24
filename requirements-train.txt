@@ -1,0 +1,5 @@
+-r requirements.txt
+# only for training and data checks, the api image doesnt need them
+pandera==0.37.1
+catboost==1.2.10
+xgboost==3.5.0

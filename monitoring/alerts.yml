@@ -1,0 +1,23 @@
+groups:
+  - name: odometer
+    rules:
+      - alert: ApiIsDown
+        expr: up{job="api"} == 0
+        for: 1m
+        annotations: {summary: "API does not answer"}
+      - alert: ManyErrors
+        expr: sum(rate(api_requests_total{status=~"5.."}[5m])) / sum(rate(api_requests_total[5m])) > 0.05
+        for: 2m
+        annotations: {summary: "more than 5% of requests fail"}
+      - alert: SlowApi
+        expr: histogram_quantile(0.95, sum by (le) (rate(api_latency_seconds_bucket{path="/analyze"}[5m]))) > 1
+        for: 5m
+        annotations: {summary: "p95 latency is above 1 second"}
+      - alert: DataDrift
+        expr: max(drift_psi) > 0.2
+        for: 10m
+        annotations: {summary: "requests are not similar to the training data, start retraining"}
+      - alert: ManyHighRisk
+        expr: sum(increase(risk_level_total{level="HIGH"}[1h])) / sum(increase(risk_level_total[1h])) > 0.4 and sum(increase(risk_level_total[1h])) > 50
+        for: 10m
+        annotations: {summary: "too many HIGH answers, check the model"}

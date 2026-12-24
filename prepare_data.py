@@ -1,13 +1,15 @@
 # Final project. 23B031056 Abdimutalipov Zhaxylyk, 23B030302 Kydyrbek Yerkezhan
-# join four open datasets with kolesa.kz ads into data/listings.csv. run: python prepare_data.py
+# join six open datasets with kolesa.kz ads into data/listings.csv. run: python prepare_data.py
 #
 # we did NOT collect these ads. kolesa.kz doesnt allow scraping without written permission,
 # so we use datasets that other people already published:
 #   toyota_2026  github.com/250183002-ui/toyota-prices-analysis-kolesa-kz (no license file), end of 2026
 #   kaggle_2025  kaggle.com/datasets/mutashevdarkhan/kolesa-cars-2025 (MIT), December 2025
 #   allcars_2025 github.com/Ilyas1117/Cars_scrapping (no license file), November 2025
-#   kaggle_2020  kaggle.com/datasets/kusayinzhumabek/kolesa-dataset-2020 (license unknown), 2020,
-#                only for the mileage model, because prices changed a lot since 2020
+#   allcars_2026 github.com/Damenzzzz/AI-Car-Search (no license file), April 2026
+#   allcars_2024 github.com/Oryngaliyev21/CarPricePrediction (no license file), July 2024
+#   kaggle_2020  kaggle.com/datasets/kusayinzhumabek/kolesa-dataset-2020 (license unknown), 2020
+# test ads are always from 2025-2026. older ads are only extra training data
 # files are downloaded from the authors, we dont publish copies
 #
 # we checked one more dataset and did NOT use it:
@@ -15,7 +17,9 @@
 #   its "year" is the first year of the car generation, not the year of the car,
 #   and missing mileage is filled with age * 12142.857. see the check in the notebook
 
+import hashlib
 import io
+import json
 import os
 import re
 import zipfile
@@ -24,42 +28,23 @@ import numpy as np
 import pandas as pd
 import requests
 
+from src.names import find_model
+
 GITHUB = "https://raw.githubusercontent.com/"
 SOURCES = {
-    "toyota_2026": GITHUB + "250183002-ui/toyota-prices-analysis-kolesa-kz/HEAD/kolesa_toyota.csv",
+    "toyota_2026": GITHUB + "250183002-ui/toyota-prices-analysis-kolesa-kz/fdf4054716e087dd6afd57ca3344db3d71e8045e/kolesa_toyota.csv",
     "kaggle_2025": "https://www.kaggle.com/api/v1/datasets/download/mutashevdarkhan/kolesa-cars-2025",
-    "allcars_2025": GITHUB + "Ilyas1117/Cars_scrapping/HEAD/data/raw/cars_final.csv",
+    "allcars_2025": GITHUB + "Ilyas1117/Cars_scrapping/ad0719a8153ceaa741885331f57b1c6288f6a0b2/data/raw/cars_final.csv",
 }
+SOURCES["allcars_2026"] = (GITHUB + "Damenzzzz/AI-Car-Search/8790745f1a52fd7ddc03fab9e59c3dc44886e34d"
+                           "/ML_prediction_price/ML_for_predict/cars_ml_10k.csv")
+SOURCES["allcars_2024"] = (GITHUB + "Oryngaliyev21/CarPricePrediction/e1bc3876decb8826466b20d7f5a311f7dc89a336"
+                           "/combined_file_final_ver.csv")
 SOURCES["kaggle_2020"] = "https://www.kaggle.com/api/v1/datasets/download/kusayinzhumabek/kolesa-dataset-2020"
 # only for the check in the notebook
-REJECTED = GITHUB + "damirzhambyl-sudo/Toyota-Car-Price-Predictor/HEAD/toyota_cleaned_final.csv"
+REJECTED = GITHUB + "damirzhambyl-sudo/Toyota-Car-Price-Predictor/dfd5327ca10474ced70d7d8674b4066468709255/toyota_cleaned_final.csv"
 COLS = ["ad_id", "source", "snap_year", "model", "year", "price", "mileage", "city", "body", "engine_l", "fuel",
         "gearbox", "drive", "wheel", "color", "customs", "kolesa_avg"]
-
-# title -> model name. longer names go first (prado before land cruiser)
-MODEL_WORDS = [
-    ("land cruiser prado", "Toyota Land Cruiser Prado"), ("land cruiser", "Toyota Land Cruiser"),
-    ("camry", "Toyota Camry"), ("corolla", "Toyota Corolla"), ("rav4", "Toyota RAV4"),
-    ("highlander", "Toyota Highlander"), ("alphard", "Toyota Alphard"), ("sienna", "Toyota Sienna"),
-    ("avensis", "Toyota Avensis"), ("carina e", "Toyota Carina E"), ("estima", "Toyota Estima"),
-    ("hilux surf", "Toyota Hilux Surf"), ("hilux", "Toyota Hilux"), ("mark ii", "Toyota Mark II"),
-    ("sonata", "Hyundai Sonata"), ("tucson", "Hyundai Tucson"), ("accent", "Hyundai Accent"),
-    ("elantra", "Hyundai Elantra"), ("santa fe", "Hyundai Santa Fe"), ("grandeur", "Hyundai Grandeur"),
-    ("kia k5", "Kia K5"), ("kia rio", "Kia Rio"), ("sportage", "Kia Sportage"), ("sorento", "Kia Sorento"),
-    ("priora", "Lada Priora"), ("granta", "Lada Granta"), ("vesta", "Lada Vesta"), ("nexia", "Daewoo / Ravon Nexia"),
-    ("cobalt", "Chevrolet Cobalt"), ("passat", "Volkswagen Passat"), ("volkswagen polo", "Volkswagen Polo"),
-    ("volkswagen golf", "Volkswagen Golf"), ("bmw x5", "BMW X5"), ("forester", "Subaru Forester"),
-    ("lexus lx", "Lexus LX"), ("lexus rx", "Lexus RX"), ("lexus es", "Lexus ES"), ("audi a6", "Audi A6"),
-]
-
-
-def find_model(title):
-    text = str(title).lower().replace("\xa0", " ")
-    for word, name in MODEL_WORDS:
-        if word in text:
-            return name
-    return None
-
 
 def to_number(text):
     digits = re.sub(r"\D", "", str(text))
@@ -75,7 +60,18 @@ def download(name):
         r.raise_for_status()
         with open(path, "wb") as f:
             f.write(r.content)
+    check_hash(name, path)
     return path
+
+
+def check_hash(name, path):
+    # data versioning: the file must be the same as on the day of our training
+    with open(path, "rb") as f:
+        found = hashlib.sha256(f.read()).hexdigest()
+    with open("data/manifest.json") as f:
+        expected = json.load(f).get(name)
+    if expected != found:
+        raise ValueError(f"{name}: the file has changed, sha256 is {found}")
 
 
 def load_toyota():
@@ -101,7 +97,7 @@ def load_kaggle():
     d = d[d["condition"] == "used"]
     text = d["desc"]
     out = pd.DataFrame({
-        "ad_id": d["link"].str.extract(r"/show/(\d+)")[0].astype(int), "model": d["name"].map(find_model),
+        "ad_id": d["link"].str.extract(r"/show/(\d+)")[0].astype(int), "model": (d["brand"] + " " + d["model"]).map(find_model),
         "year": d["year"], "price": d["price"], "mileage": d["mileage_km"], "city": None,
         "body": text.str.extract(r"Б/у ([\w\s\-]+?),")[0], "engine_l": text.str.extract(r"(\d+(?:\.\d+)?) л,")[0].astype(float),
         "fuel": text.str.extract(r"(газ-бензин|гибрид|бензин|дизель|электричество|газ),")[0],
@@ -117,7 +113,8 @@ def load_allcars():
     print("  without full copies:", len(d))
     engine = d["Объем двигателя, л"]
     out = pd.DataFrame({
-        "model": d["submodel"].map(find_model), "year": d["title"].str.extract(r"(\d{4})\s*г")[0].astype(float),
+        "model": d["title"].str.replace(r"\d{4}\s*г\.?$", "", regex=True).map(find_model),
+        "year": d["title"].str.extract(r"(\d{4})\s*г")[0].astype(float),
         "price": d["price"].map(to_number), "mileage": d["Пробег"].map(to_number), "city": d["Город"],
         "body": d["Кузов"], "engine_l": engine.str.extract(r"(\d+(?:\.\d+)?)")[0].astype(float),
         "fuel": engine.str.extract(r"\(([^)]+)\)")[0], "gearbox": d["Коробка передач"], "drive": d["Привод"],
@@ -125,6 +122,30 @@ def load_allcars():
     # no ad id in this file, so we give our own negative numbers
     out["ad_id"] = -np.arange(1, len(out) + 1)
     return out.assign(source="allcars_2025", snap_year=2025)
+
+
+def load_allcars_2026():
+    d = pd.read_csv(download("allcars_2026"), encoding="utf-8-sig")
+    print("allcars_2026 raw:", len(d))
+    d = d.drop_duplicates().reset_index(drop=True)
+    out = pd.DataFrame({
+        "ad_id": -(d.index + 200001), "model": (d["brand"] + " " + d["model"].astype(str)).map(find_model),
+        "year": d["year"], "price": d["price"], "mileage": d["mileage_km"], "city": d["city"], "body": d["body_type"],
+        "engine_l": d["engine_volume_l"], "fuel": d["fuel_type"], "gearbox": d["transmission"],
+        "drive": d["drive_type"], "wheel": d["steering_wheel"], "color": d["color"], "customs": None})
+    return out.assign(source="allcars_2026", snap_year=2026)
+
+
+def load_allcars_2024():
+    d = pd.read_csv(download("allcars_2024"), encoding="utf-8-sig", low_memory=False)
+    print("allcars_2024 raw:", len(d))
+    d = d.drop_duplicates().reset_index(drop=True)
+    out = pd.DataFrame({
+        "ad_id": -(d.index + 300001), "model": (d["Brand"] + " " + d["Name"].astype(str)).map(find_model),
+        "year": d["Year"], "price": d["Price"], "mileage": d["Mileage"], "city": d["City"], "body": d["Car case"],
+        "engine_l": pd.to_numeric(d["Volume"], errors="coerce"), "fuel": None, "gearbox": d["Transmission"],
+        "drive": d["Gear"], "wheel": d["Steer wheel"], "color": d["Color"], "customs": d["Custom clearance"]})
+    return out.assign(source="allcars_2024", snap_year=2024)
 
 
 def load_old():
@@ -137,8 +158,7 @@ def load_old():
     fake = d["Пробег"] == 140000
     print("  unique ads:", len(d), " filled with 140 000 km, removed:", int(fake.sum()))
     d = d[~fake]
-    name = (d["Бренд"] + " " + d["Модель"]).str.replace("RAV 4", "RAV4")
-    name = name.str.replace("2190", "Granta 2190").str.replace(r"(217[012])", r"Priora \1", regex=True)
+    name = d["Бренд"] + " " + d["Модель"]
     out = pd.DataFrame({
         "ad_id": d["ad_id"], "model": name.map(find_model), "year": d["Год"], "price": d["Цена"],
         "mileage": d["Пробег"], "city": d["Город"], "body": d["Кузов"], "engine_l": d["Объем двигателя, л"],
@@ -149,17 +169,21 @@ def load_old():
 
 def main():
     os.makedirs("data/open", exist_ok=True)
-    df = pd.concat([load_toyota(), load_allcars(), load_kaggle(), load_old()], ignore_index=True)
+    df = pd.concat([load_toyota(), load_allcars_2026(), load_allcars(), load_kaggle(), load_allcars_2024(),
+                    load_old()], ignore_index=True)
     print("all:", len(df))
     df = df.drop_duplicates("ad_id")  # some ads are in two datasets
     print("without the same ad id:", len(df))
     df = df[df["model"].notna()]
-    print("our car models:", len(df))
+    # the same name can be written with different case
+    best = df["model"].value_counts().reset_index().assign(key=lambda t: t["model"].str.lower()).drop_duplicates("key")
+    df["model"] = df["model"].str.lower().map(best.set_index("key")["model"])
+    print("model name is known:", len(df))
     df = df[COLS]
     df.to_csv("data/listings.csv", index=False)
     from src.db import listings, save_table
     save_table(df, listings)
-    print(pd.crosstab(df["model"], df["source"], margins=True).sort_values("All", ascending=False).to_string())
+    print(pd.crosstab(df["model"], df["source"], margins=True).sort_values("All", ascending=False).head(60).to_string())
 
 
 if __name__ == "__main__":

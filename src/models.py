@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 
 from src.features import FEATURES_A, FEATURES_B, SEED, Preprocessor, one_hot
+from src.net import TableNet
 from src.risk import RISK_FEATURES, level, reason_text
 
 QUANTILES = [0.1, 0.5, 0.9]
@@ -19,9 +20,14 @@ def lgb_params(**extra):
     return params
 
 
+# bigger trees for price: there is more signal there
+PRICE_PARAMS = dict(objective="l1", n_estimators=1000, num_leaves=31, min_child_samples=30)
+
+
 class MileageModel:
-    # model A: three quantile models on log(mileage)
-    def __init__(self, **params):
+    # model A: quantiles of log(mileage). ensemble = average of lightgbm and neural network
+    def __init__(self, use_net=True, **params):
+        self.use_net = use_net
         self.params = params
         self.shift = 0.0
 
@@ -33,11 +39,15 @@ class MileageModel:
             m = lgb.LGBMRegressor(**lgb_params(objective="quantile", alpha=q, **self.params))
             m.fit(X, df["log_mileage"])
             self.models[q] = m
+        if self.use_net:
+            self.net = TableNet(QUANTILES).fit(X, df["log_mileage"])
         return self
 
     def predict(self, df):
         X = self.prep.transform(df)[FEATURES_A]
         preds = np.column_stack([self.models[q].predict(X) for q in QUANTILES])
+        if self.use_net:
+            preds = (preds + self.net.predict(X)) / 2
         # sometimes quantiles cross, sort fixes it
         preds = np.sort(preds, axis=1)
         preds[:, 0] -= self.shift
@@ -54,9 +64,10 @@ class MileageModel:
 
 
 class PriceModel:
-    # model B: fair price, lightgbm on log(price)
-    def __init__(self, **params):
-        self.params = params
+    # model B: fair price on log(price). ensemble = average of lightgbm and neural network
+    def __init__(self, use_net=True, **params):
+        self.use_net = use_net
+        self.params = {**PRICE_PARAMS, **params}
 
     def fit(self, df):
         self.prep = Preprocessor().fit(df)
@@ -64,6 +75,8 @@ class PriceModel:
         y = np.log(df["price"])
         self.model = lgb.LGBMRegressor(**lgb_params(**self.params))
         self.model.fit(X, y)
+        if self.use_net:
+            self.net = TableNet([0.5]).fit(X, y)
         return self
 
     def set_range(self, resid):
@@ -73,7 +86,10 @@ class PriceModel:
 
     def predict(self, df):
         X = self.prep.transform(df)[FEATURES_B]
-        return np.exp(self.model.predict(X))
+        pred = self.model.predict(X)
+        if self.use_net:
+            pred = (pred + self.net.predict(X)[:, 0]) / 2
+        return np.exp(pred)
 
     def predict_range(self, df):
         fair = self.predict(df)

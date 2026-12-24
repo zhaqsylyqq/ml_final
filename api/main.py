@@ -3,12 +3,16 @@
 
 import io
 import json
+import os
+import time
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, Response, UploadFile
 from PIL import Image
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field
 
-from src.db import log_prediction
+from src import metrics
+from src.db import db_is_ok, log_prediction
 from src.service import analyze, load_examples, load_models
 
 app = FastAPI(title="Odometer Fraud Risk API")
@@ -16,6 +20,9 @@ app = FastAPI(title="Odometer Fraud Risk API")
 models, model_source = load_models()
 with open("models/model_info.json") as f:
     model_info = json.load(f)
+for name, number in model_info["versions"].items():
+    metrics.MODEL.labels(name).set(number)
+metrics.start_drift_thread(int(os.getenv("DRIFT_SECONDS", "60")))
 clip = None  # clip is heavy, load it only when someone sends photos
 
 
@@ -35,9 +42,53 @@ class Car(BaseModel):
     city: str | None = "Алматы"
 
 
+def check_key(x_api_key: str | None = Header(None)):
+    # protection for production. if API_KEY is not set (our laptop), everybody can use the api
+    key = os.getenv("API_KEY")
+    if key and x_api_key != key:
+        raise HTTPException(401, "wrong api key")
+
+
+@app.middleware("http")
+async def count_requests(request: Request, call_next):
+    start = time.perf_counter()
+    status = 500
+    try:
+        response = await call_next(request)
+        status = response.status_code
+        return response
+    finally:
+        route = request.scope.get("route")
+        path = route.path if route else "other"
+        if path != "/metrics":
+            metrics.REQUESTS.labels(path, str(status)).inc()
+            metrics.LATENCY.labels(path).observe(time.perf_counter() - start)
+
+
 @app.get("/")
 def root():
     return {"message": "API is running"}
+
+
+@app.get("/health")
+def health():
+    # is the process alive
+    return {"status": "ok"}
+
+
+@app.get("/ready")
+def ready():
+    # can we answer: models are loaded and database works
+    try:
+        db_is_ok()
+    except Exception:
+        raise HTTPException(503, "database is not ready")
+    return {"status": "ready", "models": model_source, "versions": model_info["versions"]}
+
+
+@app.get("/metrics")
+def get_metrics():
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
 @app.get("/model-info")
@@ -50,18 +101,20 @@ def examples():
     return load_examples()
 
 
-@app.post("/analyze")
+@app.post("/analyze", dependencies=[Depends(check_key)])
 def analyze_car(car: Car):
     car = car.model_dump()
     try:
         result = analyze(car, models, model_info["models"])
     except ValueError as e:
         raise HTTPException(422, str(e))
+    metrics.RISK.labels(result["risk"]["level"]).inc()
+    metrics.SCORE.observe(result["risk"]["score"])
     save_to_db(car, result)
     return result
 
 
-@app.post("/photo-check")
+@app.post("/photo-check", dependencies=[Depends(check_key)])
 def photo_check(file: UploadFile = File(...)):
     # experimental: CLIP says what is on the photo and is it closer to "worn" or to "clean"
     # it doesnt change the risk score, we had no photos in the training data
@@ -86,4 +139,5 @@ def save_to_db(car, r):
             "model_version": str(model_info["versions"]["risk"]), "details": {"reasons": r["reasons"]},
         })
     except Exception as e:
+        metrics.DB_ERRORS.inc()
         print("cant save prediction:", str(e)[:200])

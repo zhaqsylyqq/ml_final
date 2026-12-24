@@ -1,0 +1,7 @@
+line-length = 140
+target-version = "py312"
+extend-exclude = ["*.ipynb", ".venv", "sis3"]
+
+[lint]
+select = ["E", "F", "I", "B"]
+ignore = ["B008", "B904", "E402", "B905"]

@@ -78,3 +78,16 @@ def log_prediction(row):
 def read_table(table):
     with engine.connect() as conn:
         return pd.read_sql(table.select(), conn)
+
+
+def read_last_predictions(limit=1000):
+    init_db()
+    query = predictions.select().order_by(predictions.c.id.desc()).limit(limit)
+    with engine.connect() as conn:
+        return pd.read_sql(query, conn)
+
+
+def db_is_ok():
+    with engine.connect() as conn:
+        conn.execute(predictions.select().limit(1))
+    return True
