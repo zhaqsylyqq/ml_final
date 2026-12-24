@@ -1,12 +1,8 @@
 # Final project. 23B031056 Abdimutalipov Zhaxylyk, 23B030302 Kydyrbek Yerkezhan
-# CLIP zero-shot features from photos: photo type + how worn the car looks
+# CLIP zero-shot check of one photo: photo type + is it closer to "worn" or "clean" text
 
-import os
-
-import numpy as np
 import open_clip
 import torch
-from PIL import Image
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 MODEL_NAME = "ViT-B-32"
@@ -63,33 +59,10 @@ class ClipModel:
         wear_out = 100 * (vecs @ self.wear_out[0] - vecs @ self.wear_out[1])
         return types.cpu().numpy(), wear_in.cpu().numpy(), wear_out.cpu().numpy()
 
-
-def aggregate(vecs, types, wear_in, wear_out, type_names):
-    # photo rows of one ad -> one row of features
-    best = [type_names[i] for i in types.argmax(1)]
-    inside = np.array([b in INTERIOR for b in best])
-    outside = np.array([b == "exterior" for b in best])
-    wear = np.where(inside, wear_in, wear_out)
-    row = {
-        "n_img": len(vecs),
-        "n_interior": int(inside.sum()),
-        "wear_mean": float(wear.mean()),
-        "wear_max": float(wear.max()),
-        "wear_interior": float(wear_in[inside].mean()) if inside.any() else np.nan,
-        "wear_exterior": float(wear_out[outside].mean()) if outside.any() else np.nan,
-    }
-    for t in type_names:
-        row["type_" + t] = float(np.mean([b == t for b in best]))
-    emb = vecs.mean(0)
-    return row, (emb / np.linalg.norm(emb)).astype("float16")
-
-
-def load_image(path):
-    return Image.open(path).convert("RGB")
-
-
-def features_from_images(clip, images):
-    # used by the api for one car
-    vecs = clip.encode([clip.prep(im) for im in images])
-    types, wear_in, wear_out = clip.scores(vecs)
-    return aggregate(vecs.cpu().numpy(), types, wear_in, wear_out, clip.type_names)
+    def check_photo(self, image):
+        vecs = self.encode([self.prep(image)])
+        types, wear_in, wear_out = self.scores(vecs)
+        kind = self.type_names[int(types[0].argmax())]
+        wear = float(wear_in[0] if kind in INTERIOR else wear_out[0])
+        return {"photo_type": kind, "type_prob": round(float(types[0].max()), 2), "wear_score": round(wear, 2),
+                "closer_to": "worn" if wear > 0 else "clean"}

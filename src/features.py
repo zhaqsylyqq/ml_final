@@ -1,15 +1,13 @@
 # Final project. 23B031056 Abdimutalipov Zhaxylyk, 23B030302 Kydyrbek Yerkezhan
 # cleaning + features. the same code is used in training, notebook and api (no train/serving skew)
 
-import re
-
 import numpy as np
 import pandas as pd
 
 SEED = 42
 YEAR_NOW = 2026
 
-CAT_COLS = ["model", "body", "fuel", "gearbox", "drive", "wheel", "color", "customs", "region", "gen_code"]
+CAT_COLS = ["model", "body", "fuel", "gearbox", "drive", "wheel", "color", "customs", "region"]
 NUM_COLS_A = ["age", "engine_l"]
 FEATURES_A = NUM_COLS_A + CAT_COLS
 FEATURES_B = ["age", "engine_l", "log_mileage", "km_per_year"] + CAT_COLS
@@ -17,15 +15,6 @@ FEATURES_B = ["age", "engine_l", "log_mileage", "km_per_year"] + CAT_COLS
 BIG_CITIES = ["Алматы", "Астана", "Шымкент", "Караганда", "Актобе", "Атырау", "Актау", "Тараз", "Павлодар",
               "Усть-Каменогорск", "Семей", "Костанай", "Кызылорда", "Уральск", "Петропавловск", "Кокшетау",
               "Талдыкорган", "Туркестан"]
-
-# words in the description
-TEXT_FLAGS = {
-    "txt_native_km": r"родн\w* пробег|пробег родн|реальн\w* пробег|пробег реальн|оригинал\w* пробег|пробег оригинал",
-    "txt_one_owner": r"один хозяин|1 хозяин|одного хозяина|первый хозяин|один владелец|1 владелец",
-    "txt_no_crash": r"не бит|не крашен|без дтп|не битая|не битый|родная краска|в родной краске",
-    "txt_urgent": r"срочно|торг|нужны деньги",
-    "txt_no_invest": r"без вложени|вложений не требует|сел и поехал|сел поехал",
-}
 
 BODY_MAP = {"внедорожник": "suv", "кроссовер": "suv", "седан": "sedan", "лифтбек": "hatchback",
             "хэтчбек": "hatchback", "хетчбек": "hatchback", "универсал": "wagon"}
@@ -63,36 +52,33 @@ def map_region(city):
     return "other"
 
 
-def gen_code(text):
-    # "2020 - н.в. XV70 рестайлинг (V75)" -> "XV70 рестайлинг (V75)"
-    if not isinstance(text, str) or text == "":
-        return "unknown"
-    code = re.sub(r"^\s*\d{4}\s*[-–]\s*(\d{4}|н\.\s?в\.?)\s*", "", text).strip()
-    return code if code else text
-
-
-def clean_listings(df):
+def clean_listings(df, min_ads=40):
     # domain rules. returns clean df and the log of steps for the report
-    log = [("raw ads", len(df))]
-    df = df.drop_duplicates("ad_id")
-    log.append(("unique ad id", len(df)))
+    log = [("ads of our models", len(df))]
+    df = df[df["mileage"].notna()]
+    log.append(("mileage is given", len(df)))
 
-    # reposts: the same car published twice
-    key = ["model", "year", "price", "mileage", "city", "engine_l", "color"]
-    has_km = df["mileage"].notna()
-    dup = has_km & df.duplicated(key, keep="first")
+    df = df[df["price"].between(300_000, 100_000_000)]
+    df = df[df["year"].between(1985, YEAR_NOW)]
+    log.append(("normal price and year", len(df)))
+
+    # reposts: the same car published again, sometimes with a new price
+    dup = df.duplicated(["model", "year", "mileage", "price"], keep="first")
+    not_round = df["mileage"] % 1000 != 0
+    dup = dup | (not_round & df.duplicated(["model", "year", "mileage"], keep="first"))
     df = df[~dup]
     log.append(("without reposts", len(df)))
 
-    df = df[df["is_new"].fillna(False).astype(str).str.lower() != "true"]
-    df = df[df["price"].between(300_000, 100_000_000)]
-    df = df[df["year"].between(1985, YEAR_NOW)]
-    log.append(("normal price and year, used cars", len(df)))
+    # 111111, 999999 are not real numbers. "250" means 250 thousand, but we cant be sure
+    km = df["mileage"].astype(int).astype(str)
+    fake = (km.str.len() >= 5) & (km.map(lambda x: len(set(x))) == 1)
+    old_car = df["snap_year"] - df["year"] >= 3
+    df = df[~fake & df["mileage"].between(1000, 900_000) & ~(old_car & (df["mileage"] < 5000))]
+    log.append(("normal mileage", len(df)))
 
-    df = df[df["mileage"].notna()]
-    log.append(("mileage is given", len(df)))
-    df = df[df["mileage"].between(1000, 900_000)]
-    log.append(("mileage 1000 - 900 000 km", len(df)))
+    count = df.groupby("model")["model"].transform("size")
+    df = df[count >= min_ads]
+    log.append((f"models with {min_ads}+ ads", len(df)))
     return df.reset_index(drop=True), log
 
 
@@ -104,20 +90,19 @@ def make_features(df):
     out["year"] = df["year"].astype(float)
     out["price"] = df["price"].astype(float)
     out["mileage"] = df["mileage"].astype(float)
-    out["age"] = (YEAR_NOW - out["year"]).clip(lower=0)
+    # age on the day when the dataset was collected. for a new request its the current year
+    now = df["snap_year"].astype(float) if "snap_year" in df.columns else YEAR_NOW
+    out["age"] = (now - out["year"]).clip(lower=0)
     out["engine_l"] = pd.to_numeric(df["engine_l"], errors="coerce").astype(float)
     out["body"] = df["body"].map(map_body)
     out["fuel"] = df["fuel"].map(lambda v: map_text(v, FUEL_MAP))
     out["gearbox"] = df["gearbox"].map(lambda v: map_text(v, GEAR_MAP))
     out["drive"] = df["drive"].map(lambda v: map_text(v, DRIVE_MAP))
-    out["wheel"] = np.where(df["wheel"].fillna("").str.contains("справа"), "right", "left")
-    out["color"] = df["color"].fillna("unknown").str.replace("ё", "е")
-    out["customs"] = df["customs"].map({"да": "yes", "нет": "no"}).fillna("unknown")
+    out["wheel"] = np.where(df["wheel"].fillna("").str.lower().str.contains("справа"), "right", "left")
+    color = df["color"].fillna("unknown").astype(str).str.lower().str.replace("ё", "е")
+    out["color"] = color.str.replace("металлик", "").str.strip().replace("не указан", "unknown")
+    out["customs"] = df["customs"].astype(object).map({"Да": "yes", "Нет": "no"}).fillna("unknown")
     out["region"] = df["city"].map(map_region)
-    out["gen_code"] = df["generation"].map(gen_code)
-    text = df["description"].fillna("").str.lower()
-    for name, pattern in TEXT_FLAGS.items():
-        out[name] = text.str.contains(pattern, regex=True).astype(int)
     return add_mileage_features(out)
 
 

@@ -4,7 +4,6 @@
 import lightgbm as lgb
 import numpy as np
 import pandas as pd
-from sklearn.linear_model import Ridge
 
 from src.features import FEATURES_A, FEATURES_B, SEED, Preprocessor, one_hot
 from src.risk import RISK_FEATURES, level, reason_text
@@ -81,29 +80,6 @@ class PriceModel:
         return fair * np.exp(self.low), fair, fair * np.exp(self.high)
 
 
-class PhotoModel:
-    # what mileage does the car look like: ridge on clip embedding + age
-    def __init__(self, alpha=3.0):
-        self.alpha = alpha
-
-    def matrix(self, df, emb):
-        age = df["age"].to_numpy().reshape(-1, 1)
-        return np.hstack([emb * 10, np.log1p(age), age / 10])
-
-    def fit(self, df, emb):
-        ok = ~np.isnan(emb).any(axis=1)
-        self.model = Ridge(alpha=self.alpha)
-        self.model.fit(self.matrix(df, emb)[ok], df["log_mileage"].to_numpy()[ok])
-        return self
-
-    def predict_log(self, df, emb):
-        ok = ~np.isnan(emb).any(axis=1)
-        out = np.full(len(df), np.nan)
-        if ok.any():
-            out[ok] = self.model.predict(self.matrix(df, emb)[ok])
-        return out
-
-
 class RiskModel:
     # model C: probability of rollback + level + reasons
     def __init__(self, **params):
@@ -130,7 +106,7 @@ class RiskModel:
         reasons = []
         for i in np.argsort(-values):
             name = RISK_FEATURES[i]
-            if values[i] <= 0 or pd.isna(row[name]):
+            if name == "age" or values[i] <= 0 or pd.isna(row[name]):
                 continue
             text = reason_text(name, row)
             if text not in reasons:

@@ -1,11 +1,11 @@
 # Final project. 23B031056 Abdimutalipov Zhaxylyk, 23B030302 Kydyrbek Yerkezhan
-# database tables: listings, image_features, predictions (sqlite by default, postgres in docker)
+# database tables: listings, predictions (sqlite by default, postgres in docker)
 
 import os
 from datetime import datetime
 
 import pandas as pd
-from sqlalchemy import JSON, BigInteger, Column, DateTime, Float, Integer, MetaData, String, Table, Text, create_engine
+from sqlalchemy import JSON, BigInteger, Column, DateTime, Float, Integer, MetaData, String, Table, create_engine
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///data/kolesa.db")
 
@@ -16,8 +16,8 @@ listings = Table(
     "listings", metadata,
     Column("ad_id", BigInteger, primary_key=True),
     Column("model", String(60)),
-    Column("title", String(200)),
-    Column("generation", String(200)),
+    Column("source", String(40)),
+    Column("snap_year", Integer),
     Column("year", Integer),
     Column("price", BigInteger),
     Column("city", String(200)),
@@ -30,27 +30,12 @@ listings = Table(
     Column("wheel", String(20)),
     Column("color", String(60)),
     Column("customs", String(20)),
-    Column("publish_date", String(20)),
-    Column("description", Text),
-    Column("n_photos", Integer),
-    Column("has_page", Integer),
-)
-
-image_features = Table(
-    "image_features", metadata,
-    Column("ad_id", BigInteger, primary_key=True),
-    Column("n_img", Integer),
-    Column("n_interior", Integer),
-    Column("wear_mean", Float),
-    Column("wear_max", Float),
-    Column("wear_interior", Float),
 )
 
 predictions = Table(
     "predictions", metadata,
     Column("id", Integer, primary_key=True, autoincrement=True),
     Column("created_at", DateTime),
-    Column("ad_id", BigInteger),
     Column("model", String(60)),
     Column("year", Integer),
     Column("price", BigInteger),

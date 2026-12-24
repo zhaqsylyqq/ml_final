@@ -7,15 +7,11 @@ from src.features import SEED, add_mileage_features
 
 MIN_AGE = 3  # nobody rolls back an almost new car
 
-RISK_FEATURES = [
-    "gap_z", "log_gap", "below_q10", "price_resid", "photo_gap", "wear_mean", "wear_max", "wear_interior",
-    "n_interior", "age", "km_per_year_all", "txt_native_km", "txt_one_owner", "txt_no_crash", "txt_urgent",
-    "txt_no_invest",
-]
+RISK_FEATURES = ["gap_z", "log_gap", "below_q10", "price_resid", "km_per_year_all", "age"]
 
 
 def simulate_rollback(df, share=0.3, seed=SEED):
-    # take random cars and cut mileage by 30-60%. price, photos and text stay the same
+    # take random cars and cut mileage by 30-60%. price and everything else stay the same
     # cars are chosen without looking at mileage, else the label would leak into the feature
     rng = np.random.default_rng(seed)
     df = df[df["age"] >= MIN_AGE].copy()
@@ -27,15 +23,14 @@ def simulate_rollback(df, share=0.3, seed=SEED):
     return add_mileage_features(df)
 
 
-def risk_features(df, q10, q50, q90, fair_price, photo_log_km):
-    # df has declared mileage. q10..q90 are model A, fair_price is model B, photo_log_km is the photo model
+def risk_features(df, q10, q50, q90, fair_price):
+    # df has declared mileage. q10..q90 are model A, fair_price is model B
     df = df.copy()
     width = np.maximum(q90 - q10, 1000)
     df["gap_z"] = (df["mileage"] - q50) / width
     df["log_gap"] = np.log(df["mileage"]) - np.log(q50)
     df["below_q10"] = (df["mileage"] < q10).astype(int)
     df["price_resid"] = np.log(df["price"]) - np.log(fair_price)
-    df["photo_gap"] = np.log(df["mileage"]) - photo_log_km
     df["km_per_year_all"] = df["mileage"] / df["age"].clip(lower=1)
     return df
 
@@ -64,21 +59,4 @@ def reason_text(name, row):
         pct = (np.exp(row["price_resid"]) - 1) * 100
         side = "cheaper" if pct < 0 else "more expensive"
         return f"price is {abs(pct):.0f}% {side} than fair price for this mileage"
-    if name in ("photo_gap", "wear_mean", "wear_max", "wear_interior", "n_interior"):
-        photo_km = np.exp(np.log(row["mileage"]) - row["photo_gap"])
-        photo = f"{photo_km:,.0f}".replace(",", " ")
-        if row["photo_gap"] < 0:
-            return f"car on photos looks older than declared mileage (photos say about {photo} km)"
-        return f"car on photos looks fine for this mileage (photos say about {photo} km)"
-    if name == "age":
-        return f"car age is {row['age']:.0f} years"
-    texts = {
-        "txt_native_km": "seller writes 'native mileage' in the text",
-        "txt_one_owner": "seller writes 'one owner' in the text",
-        "txt_no_crash": "seller writes 'no crash / not painted' in the text",
-        "txt_urgent": "seller writes 'urgent' or 'bargain' in the text",
-        "txt_no_invest": "seller writes 'no repair needed' in the text",
-    }
-    if name in texts:
-        return texts[name] if row[name] == 1 else texts[name].replace("seller writes", "seller doesnt write")
     return name

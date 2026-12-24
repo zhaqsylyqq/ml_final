@@ -22,7 +22,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 from src.features import FEATURES_A, FEATURES_B, SEED, Preprocessor, clean_listings, make_features
-from src.models import MileageModel, PhotoModel, PriceModel, RiskModel, lgb_params, linear_matrix
+from src.models import MileageModel, PriceModel, RiskModel, lgb_params, linear_matrix
 from src.risk import RISK_FEATURES, risk_features, simulate_rollback
 
 warnings.filterwarnings("ignore")
@@ -36,15 +36,8 @@ def load_data():
     raw = pd.read_csv("data/listings.csv")
     clean, log = clean_listings(raw)
     df = make_features(clean)
-    img = pd.read_csv("data/image_features.csv")
-    df = df.merge(img, on="ad_id", how="left")
-    npz = np.load("data/image_embeddings.npz")
-    place = {int(a): i for i, a in enumerate(npz["ad_id"])}
-    emb = np.full((len(df), npz["emb"].shape[1]), np.nan, dtype="float32")
-    for i, ad_id in enumerate(df["ad_id"]):
-        if ad_id in place:
-            emb[i] = npz["emb"][place[ad_id]]
-    return df, emb, log
+    df["source"] = clean["source"]
+    return df, log
 
 
 def split_data(df):
@@ -145,35 +138,33 @@ def register(run_id, model, file, reg_name, note):
 
 # ---------- out-of-fold predictions ----------
 
-def fit_folds(train, emb_train):
+def fit_folds(train):
     # fold models: every car gets predictions from models that never saw it
     folds = []
     fold_id = np.zeros(len(train), dtype=int)
     split = StratifiedKFold(N_FOLDS, shuffle=True, random_state=SEED).split(train, train["model"])
     for k, (a, b) in enumerate(split):
         part = train.iloc[a]
-        folds.append((MileageModel().fit(part), PriceModel().fit(part), PhotoModel().fit(part, emb_train[a])))
+        folds.append((MileageModel().fit(part), PriceModel().fit(part)))
         fold_id[b] = k
     return folds, fold_id
 
 
-def predict_folds(folds, fold_id, df, emb):
+def predict_folds(folds, fold_id, df):
     q = np.zeros((len(df), 3))
     fair = np.zeros(len(df))
-    photo = np.zeros(len(df))
-    for k, (a, b, p) in enumerate(folds):
+    for k, (a, b) in enumerate(folds):
         m = fold_id == k
         q[m] = a.predict(df[m])
         fair[m] = b.predict(df[m])
-        photo[m] = p.predict_log(df[m], emb[m])
-    return q, fair, photo
+    return q, fair
 
 
 def choose_thresholds(y, score):
-    # HIGH: precision at least 85%. MEDIUM: catch 75% of rollbacks
+    # HIGH: precision at least 80%. MEDIUM: catch 75% of rollbacks
     prec, rec, thr = precision_recall_curve(y, score)
     prec, rec = prec[:-1], rec[:-1]
-    ok = (prec >= 0.85) & (rec >= 0.05)
+    ok = (prec >= 0.80) & (rec >= 0.05)
     high = thr[ok][0] if ok.any() else np.quantile(score, 0.95)
     medium = thr[rec >= 0.75][-1]
     return min(medium, high * 0.9), high
@@ -200,10 +191,9 @@ def main():
     mlflow.set_tracking_uri(os.getenv("MLFLOW_TRACKING_URI", "sqlite:///mlflow.db"))
     mlflow.set_experiment(EXPERIMENT)
 
-    df, emb, clean_log = load_data()
+    df, clean_log = load_data()
     tr, te = split_data(df)
     train, test = df.iloc[tr].reset_index(drop=True), df.iloc[te].reset_index(drop=True)
-    emb_tr, emb_te = emb[tr], emb[te]
     print("clean ads:", len(df), "train:", len(train), "test:", len(test))
     results = {"n_ads": len(df), "n_train": len(train), "n_test": len(test), "clean_log": clean_log}
 
@@ -222,17 +212,13 @@ def main():
     preds_a["A lightgbm quantile (raw)"] = model_a.predict(test)
 
     # out-of-fold predictions for train, then make the 80% range honest
-    folds, fold_id = fit_folds(train, emb_tr)
-    q_oof, fair_oof, photo_tr = predict_folds(folds, fold_id, train, emb_tr)
+    folds, fold_id = fit_folds(train)
+    q_oof, fair_oof = predict_folds(folds, fold_id, train)
     model_a.calibrate(q_oof, train["mileage"].to_numpy())
     for fold in folds:
         fold[0].shift = model_a.shift
     results["range_shift"] = model_a.shift
     preds_a["A lightgbm quantile"] = model_a.predict(test)
-
-    # does the photo help to guess mileage? (only check, model A in the system works without photos)
-    model_photo = PhotoModel().fit(train, emb_tr)
-    photo_te = model_photo.predict_log(test, emb_te)
 
     run_a = None
     for name, q in preds_a.items():
@@ -240,14 +226,6 @@ def main():
         run_id = log_run(name, {"model": "A mileage", "features": len(FEATURES_A)}, table_a[name])
         if name == "A lightgbm quantile":
             run_a = run_id
-    XP_tr = prep.transform(train)[FEATURES_A].assign(photo=photo_tr)
-    XP_te = prep.transform(test)[FEATURES_A].assign(photo=photo_te)
-    qp = []
-    for alpha in [0.1, 0.5, 0.9]:
-        m = lgb.LGBMRegressor(**lgb_params(objective="quantile", alpha=alpha)).fit(XP_tr, train["log_mileage"])
-        qp.append(m.predict(XP_te))
-    table_a["A lightgbm + photo"] = mileage_metrics(y, np.exp(np.sort(np.column_stack(qp), axis=1)))
-    log_run("A lightgbm + photo", {"model": "A mileage", "features": len(FEATURES_A) + 1}, table_a["A lightgbm + photo"])
     results["A"] = table_a
     print(pd.DataFrame(table_a).T.round(1).to_string())
 
@@ -257,7 +235,7 @@ def main():
     XB_te = linear_matrix(test, prep, FEATURES_B, XB_tr.columns)
     ly = np.log(train["price"])
     ridge = Ridge(alpha=1.0).fit(XB_tr, ly)
-    rf_b = RandomForestRegressor(n_estimators=200, min_samples_leaf=3, max_features=0.4, n_jobs=10,
+    rf_b = RandomForestRegressor(n_estimators=150, min_samples_leaf=3, max_features=0.4, n_jobs=10,
                                  random_state=SEED).fit(XB_tr, ly)
     model_b = PriceModel().fit(train).set_range(ly - np.log(fair_oof))
     table_b = {}
@@ -271,26 +249,16 @@ def main():
             run_b = run_id
     low, _, high = model_b.predict_range(test)
     results["price_range_coverage"] = float(np.mean((yb >= low) & (yb <= high)) * 100)
-    if os.path.exists("data/avg_price.csv"):
-        # kolesa average price is only for a sample of ads, compare on the same ads
-        avg = pd.read_csv("data/avg_price.csv").dropna().set_index("ad_id")["avg_price"]
-        has = test["ad_id"].isin(avg.index).to_numpy()
-        if has.sum() >= 30:
-            table_b["B kolesa average (sample)"] = price_metrics(yb[has], test["ad_id"][has].map(avg))
-            table_b["B lightgbm (same sample)"] = price_metrics(yb[has], preds_b["B lightgbm"][has])
-            results["avg_price_sample"] = int(has.sum())
-            log_run("B kolesa average", {"model": "B price", "sample": int(has.sum())}, table_b["B kolesa average (sample)"])
     results["B"] = table_b
     print(pd.DataFrame(table_b).T.round(3).to_string())
 
     # ---------- model C ----------
     sim_tr = simulate_rollback(train.assign(row=np.arange(len(train))), seed=SEED)
     sim_te = simulate_rollback(test.assign(row=np.arange(len(test))), seed=SEED + 1)
-    q, fair, photo = predict_folds(folds, fold_id[sim_tr["row"]], sim_tr, emb_tr[sim_tr["row"]])
-    c_tr = risk_features(sim_tr, q[:, 0], q[:, 1], q[:, 2], fair, photo).reset_index(drop=True)
+    q, fair = predict_folds(folds, fold_id[sim_tr["row"]], sim_tr)
+    c_tr = risk_features(sim_tr, q[:, 0], q[:, 1], q[:, 2], fair).reset_index(drop=True)
     q = model_a.predict(sim_te)
-    c_te = risk_features(sim_te, q[:, 0], q[:, 1], q[:, 2], model_b.predict(sim_te),
-                         model_photo.predict_log(sim_te, emb_te[sim_te["row"]])).reset_index(drop=True)
+    c_te = risk_features(sim_te, q[:, 0], q[:, 1], q[:, 2], model_b.predict(sim_te)).reset_index(drop=True)
 
     c_params = dict(n_estimators=150, learning_rate=0.04, num_leaves=7, min_child_samples=40)
     y_tr, y_te = c_tr["label"], c_te["label"]
@@ -330,9 +298,8 @@ def main():
     print(pd.DataFrame(table_c).T.round(3).to_string())
 
     # what gives the signal: remove groups of features
-    groups = {"without photos": ["photo_gap", "wear_mean", "wear_max", "wear_interior", "n_interior"],
-              "without price": ["price_resid"],
-              "without text": [f for f in RISK_FEATURES if f.startswith("txt_")]}
+    groups = {"without price": ["price_resid"],
+              "without mileage gap": ["gap_z", "log_gap", "below_q10", "km_per_year_all"]}
     results["C_ablation"] = {}
     for name, drop in groups.items():
         keep = [f for f in RISK_FEATURES if f not in drop]
@@ -352,18 +319,18 @@ def main():
     print("recall by cut:", results["recall_by_cut"])
 
     # ---------- score real ads (no simulation) ----------
-    q, fair, photo = predict_folds(folds, fold_id, train, emb_tr)
-    real_tr = risk_features(train, q[:, 0], q[:, 1], q[:, 2], fair, photo)
+    q, fair = predict_folds(folds, fold_id, train)
+    real_tr = risk_features(train, q[:, 0], q[:, 1], q[:, 2], fair)
     real_tr[["q10", "q50", "q90"]], real_tr["fair_price"] = q, fair
     q, fair = model_a.predict(test), model_b.predict(test)
-    real_te = risk_features(test, q[:, 0], q[:, 1], q[:, 2], fair, photo_te)
+    real_te = risk_features(test, q[:, 0], q[:, 1], q[:, 2], fair)
     real_te[["q10", "q50", "q90"]], real_te["fair_price"] = q, fair
     real = pd.concat([real_tr.assign(split="train_oof"), real_te.assign(split="test")], ignore_index=True)
     real["risk_score"] = model_c.predict_proba(real)
     real["risk_level"] = [model_c.level(s) for s in real["risk_score"]]
     real.loc[real["age"] < 3, ["risk_level"]] = "LOW"
-    cols = ["ad_id", "split", "model", "year", "price", "mileage", "q10", "q50", "q90", "fair_price", "photo_gap",
-            "wear_mean", "wear_interior", "gap_z", "price_resid", "risk_score", "risk_level"]
+    cols = ["ad_id", "split", "model", "year", "price", "mileage", "q10", "q50", "q90", "fair_price",
+            "gap_z", "price_resid", "risk_score", "risk_level"]
     real[cols].sort_values("risk_score", ascending=False).to_csv("data/scored_ads.csv", index=False)
     results["real_levels"] = real["risk_level"].value_counts(normalize=True).round(4).to_dict()
     print("real ads levels:", results["real_levels"])
@@ -378,9 +345,9 @@ def main():
         "price": register(run_b, model_b, "price.joblib", "kolesa-price", "model B, lightgbm on log price"),
         "risk": register(run_c, model_c, "risk.joblib", "kolesa-risk", "model C, lightgbm on synthetic rollbacks"),
     }
-    joblib.dump(model_photo, "models/photo.joblib")
     with open("models/model_info.json", "w") as f:
         json.dump({"versions": versions, "thresholds": model_c.thresholds, "n_train": len(train),
+                   "engine_by_model": prep.engine_by_model.to_dict(),
                    "models": sorted(df["model"].unique())}, f, indent=2)
 
 

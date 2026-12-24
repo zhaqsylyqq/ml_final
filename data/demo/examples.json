@@ -1,0 +1,60 @@
+[
+  {
+    "name": "1. Normal car",
+    "note": "real ad, typical mileage",
+    "car": {
+      "model": "Toyota Camry",
+      "year": 2014,
+      "price": 10550000,
+      "mileage": 200000,
+      "engine_l": 2.5,
+      "body": "Седан",
+      "fuel": "Бензин",
+      "gearbox": "Автомат",
+      "drive": "Передний привод",
+      "wheel": "Слева",
+      "color": "Белый",
+      "customs": "Да",
+      "city": "Алматы, алматинская область"
+    }
+  },
+  {
+    "name": "2. Suspicious real ad",
+    "note": "real ad with the highest risk in the test part (not proven fraud)",
+    "car": {
+      "model": "Toyota Camry",
+      "year": 2014,
+      "price": 8500000,
+      "mileage": 95000,
+      "engine_l": 3.5,
+      "body": "Седан",
+      "fuel": "Бензин",
+      "gearbox": "Автомат",
+      "drive": "Передний привод",
+      "wheel": "Слева",
+      "color": "Белый",
+      "customs": "Да",
+      "city": "Алматы, алматинская область"
+    }
+  },
+  {
+    "name": "3. Our rollback",
+    "note": "real ad with 245000 km, we cut the mileage by 55%",
+    "car": {
+      "model": "Toyota Land Cruiser",
+      "year": 2012,
+      "price": 24800000,
+      "mileage": 110000,
+      "engine_l": 4.6,
+      "body": "Внедорожник",
+      "fuel": "Бензин",
+      "gearbox": "Автомат",
+      "drive": "Полный привод",
+      "wheel": "Слева",
+      "color": "Белый",
+      "customs": "Да",
+      "city": "Алматы, алматинская область"
+    },
+    "true_mileage": 245000
+  }
+]

@@ -1,18 +1,28 @@
 # Final project. 23B031056 Abdimutalipov Zhaxylyk, 23B030302 Kydyrbek Yerkezhan
 # frontend. run: streamlit run app/streamlit_app.py
 
-import base64
 import os
 
 import requests
 import streamlit as st
 
 API_URL = os.getenv("API_URL", "http://127.0.0.1:8000")
-COLORS = {"LOW": "#2e7d32", "MEDIUM": "#ef6c00", "HIGH": "#c62828"}
+COLORS = {"LOW": "#2e7d32", "MEDIUM": "#b75a00", "HIGH": "#b71c1c"}
+
+# label in the form -> value like in the data
+BODY = {"sedan": "седан", "SUV / crossover": "внедорожник", "hatchback": "хэтчбек", "wagon": "универсал", "other": "минивэн"}
+FUEL = {"petrol": "бензин", "gas + petrol": "газ-бензин", "diesel": "дизель", "hybrid": "гибрид"}
+GEARBOX = {"automatic": "автомат", "manual": "механика", "CVT": "вариатор", "robot": "робот"}
+DRIVE = {"front": "передний привод", "full": "полный привод", "rear": "задний привод"}
+WHEEL = {"left": "слева", "right": "справа"}
+CUSTOMS = {"yes": "Да", "no": "Нет"}
+CITIES = {"Almaty": "Алматы", "Astana": "Астана", "Shymkent": "Шымкент", "Karaganda": "Караганда", "Aktobe": "Актобе",
+          "Atyrau": "Атырау", "Aktau": "Актау", "Taraz": "Тараз", "Pavlodar": "Павлодар", "Kostanay": "Костанай",
+          "Other": "Другой"}
 
 st.set_page_config(page_title="Odometer check", page_icon="🚗", layout="wide")
 st.title("Odometer Fraud Risk & Fair Price")
-st.caption("Paste a link to a kolesa.kz ad. No VIN and no payment needed.")
+st.caption("Fill in the numbers from a car ad. No VIN and no payment needed.")
 
 
 def km(x):
@@ -23,95 +33,115 @@ def tenge(x):
     return f"{x / 1e6:.2f} mln ₸"
 
 
-def call_api(body):
+def call_api(car):
     try:
-        r = requests.post(f"{API_URL}/analyze", json=body, timeout=90)
+        r = requests.post(f"{API_URL}/analyze", json=car, timeout=30)
     except requests.RequestException:
         st.error("API is not running")
-        return None
+        return
     if r.status_code != 200:
-        st.error(r.json().get("detail", "error"))
-        return None
-    return r.json()
+        st.error(str(r.json().get("detail", "error")))
+        return
+    st.session_state["last_car"] = car
+    st.session_state["result"] = r.json()
 
 
-# sidebar: model versions and saved examples
+try:
+    info = requests.get(f"{API_URL}/model-info", timeout=10).json()
+    examples = requests.get(f"{API_URL}/examples", timeout=10).json()
+except requests.RequestException:
+    st.error("API is not running. Start it: uvicorn api.main:app --port 8000")
+    st.stop()
+
 with st.sidebar:
     st.header("System")
-    try:
-        info = requests.get(f"{API_URL}/model-info", timeout=10).json()
-        st.write("Models loaded from:", info["loaded_from"])
-        st.write("Versions:", info["versions"])
-        st.write("Trained on", info["n_train"], "ads,", len(info["models"]), "car models")
-        examples = requests.get(f"{API_URL}/examples", timeout=10).json()
-    except requests.RequestException:
-        st.error("API is not running")
-        examples = []
+    st.write("Models from:", info["loaded_from"])
+    for name, version in info["versions"].items():
+        st.write(f"kolesa-{name}: version {version}")
+    st.write("Trained on", info["n_train"], "ads,", len(info["models"]), "car models")
 
-tab_link, tab_example = st.tabs(["Link from kolesa.kz", "Saved examples (no internet)"])
-with tab_link:
-    url = st.text_input("Link", placeholder="https://kolesa.kz/a/show/...")
-    if st.button("Check the car", type="primary") and url:
-        with st.spinner("Reading the ad and photos..."):
-            st.session_state["body"] = {"url": url}
-            st.session_state["result"] = call_api({"url": url})
+tab_example, tab_form, tab_photo = st.tabs(["Examples", "My car", "Photo check (experiment)"])
+
 with tab_example:
-    for ex in examples:
-        if st.button(ex["name"], help=ex["note"]):
-            st.session_state["body"] = {"example": ex["name"]}
-            st.session_state["result"] = call_api({"example": ex["name"]})
-        st.caption(ex["note"])
+    cols = st.columns(len(examples))
+    for col, ex in zip(cols, examples):
+        if col.button(ex["name"], width="stretch"):
+            call_api(ex["car"])
+        col.caption(ex["note"])
+
+with tab_form:
+    with st.form("car_form"):
+        c1, c2, c3, c4 = st.columns(4)
+        model = c1.selectbox("Model", info["models"], index=info["models"].index("Toyota Camry"))
+        year = c2.number_input("Year", 1985, 2026, 2015)
+        price = c3.number_input("Price, tenge", 300000, 100000000, 9500000, 100000)
+        mileage = c4.number_input("Mileage, km", 1000, 900000, 90000, 1000)
+        engine = c1.number_input("Engine, l", 0.6, 8.0, 2.5, 0.1)
+        fuel = c2.selectbox("Fuel", list(FUEL))
+        gearbox = c3.selectbox("Gearbox", list(GEARBOX))
+        drive = c4.selectbox("Drive", list(DRIVE))
+        body = c1.selectbox("Body", list(BODY))
+        wheel = c2.selectbox("Steering wheel", list(WHEEL))
+        customs = c3.selectbox("Customs cleared", list(CUSTOMS))
+        city = c4.selectbox("City", list(CITIES))
+        if st.form_submit_button("Check the car", type="primary"):
+            call_api({"model": model, "year": int(year), "price": int(price), "mileage": int(mileage),
+                      "engine_l": float(engine), "fuel": FUEL[fuel], "gearbox": GEARBOX[gearbox],
+                      "drive": DRIVE[drive], "body": BODY[body], "wheel": WHEEL[wheel],
+                      "customs": CUSTOMS[customs], "city": CITIES[city]})
+
+with tab_photo:
+    st.write("CLIP says what is on the photo and if it looks worn or clean. It doesnt change the risk score.")
+    photo = st.file_uploader("Photo of the car", type=["jpg", "jpeg", "png"])
+    if photo is not None:
+        left, right = st.columns([1, 2])
+        left.image(photo)
+        with st.spinner("CLIP is thinking..."):
+            try:
+                r = requests.post(f"{API_URL}/photo-check", files={"file": photo.getvalue()}, timeout=120)
+                if r.status_code == 200:
+                    p = r.json()
+                    right.metric("On the photo", p["photo_type"].replace("_", " "))
+                    right.metric("Looks closer to", p["closer_to"], f"wear score {p['wear_score']}", delta_color="off")
+                else:
+                    right.error("photo check doesnt work now")
+            except requests.RequestException:
+                right.error("photo check doesnt work now")
 
 r = st.session_state.get("result")
 if r:
     level = r["risk"]["level"]
     st.markdown(
-        f"<div style='background:{COLORS[level]};color:white;padding:16px 20px;border-radius:8px;font-size:26px'>"
+        f"<div style='background:{COLORS[level]};color:white;padding:14px 20px;border-radius:8px;font-size:24px'>"
         f"<b>{r['title']}</b>: rollback risk <b>{level}</b> (score {r['risk']['score']:.2f})</div>",
         unsafe_allow_html=True)
     st.write("")
-    c1, c2, c3 = st.columns(3)
-    m = r["mileage_range"]
+    m, p = r["mileage_range"], r["price_range"]
+    c1, c2 = st.columns(2)
     c1.metric("Declared mileage", km(r["declared"]["mileage"]))
     c1.write(f"Expected: **{km(m['q10'])} – {km(m['q90'])}**, typical {km(m['q50'])}")
-    p = r["price_range"]
     c2.metric("Price in the ad", tenge(r["declared"]["price"]))
     c2.write(f"Fair price: **{tenge(p['low'])} – {tenge(p['high'])}**, middle {tenge(p['fair'])}")
-    c3.metric("Mileage by photos", km(r["photo_mileage"]) if r["photo_mileage"] else "no photos")
-    c3.write("What mileage the car looks like (CLIP)")
 
-    # simple scale: grey = expected range, line = declared mileage
+    # simple scale: grey = expected range, colored line = declared mileage
     right = max(m["q90"], r["declared"]["mileage"]) * 1.15
     left_pct, width_pct = m["q10"] / right * 100, (m["q90"] - m["q10"]) / right * 100
     st.markdown(
         f"<div style='position:relative;height:26px;background:#eceff1;border-radius:6px'>"
         f"<div style='position:absolute;left:{left_pct}%;width:{width_pct}%;height:26px;background:#90a4ae'></div>"
-        f"<div style='position:absolute;left:{r['declared']['mileage'] / right * 100}%;width:5px;height:26px;"
+        f"<div style='position:absolute;left:{r['declared']['mileage'] / right * 100}%;width:6px;height:26px;"
         f"background:{COLORS[level]}'></div></div>", unsafe_allow_html=True)
-    st.caption("Grey zone = expected mileage (80% of such cars), colored line = declared mileage")
+    st.caption("Grey zone = expected mileage for 80% of such cars, colored line = mileage in the ad")
 
-    st.subheader("Why")
-    for reason in r["reasons"]:
-        st.write("•", reason)
-    st.info(r["advice"])
-
-    if r["photos"]:
-        cols = st.columns(4)
-        for i, src in enumerate(r["photos"]):
-            col = cols[i % 4]
-            if src.startswith("http"):
-                col.image(src)
-            elif os.path.exists(src):
-                with open(src, "rb") as f:
-                    data = base64.b64encode(f.read()).decode()
-                col.markdown(f"<img src='data:image/jpeg;base64,{data}' style='width:100%'>", unsafe_allow_html=True)
-
-    st.subheader("What if the seller rolled it back?")
-    new_km = st.slider("Declared mileage", 5000, 400000, int(r["declared"]["mileage"]), 5000)
-    if st.button("Recalculate"):
-        body = dict(st.session_state["body"])
-        body["mileage"] = new_km
-        new = call_api(body)
-        if new:
-            st.session_state["result"] = new
+    left, right = st.columns(2)
+    with left:
+        st.subheader("Why")
+        for reason in r["reasons"]:
+            st.write("•", reason)
+        st.info(r["advice"])
+    with right:
+        st.subheader("What if the mileage was different?")
+        new_km = st.slider("Mileage", 5000, 400000, min(400000, max(5000, r["declared"]["mileage"])), 5000)
+        if st.button("Recalculate"):
+            call_api({**st.session_state["last_car"], "mileage": new_km})
             st.rerun()
