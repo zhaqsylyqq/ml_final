@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt pytest httpx ruff
+      - name: Code style
+        run: ruff check .
+      - name: Tests
+        run: python -m pytest tests -q
+      - name: Models are not worse than the limits
+        run: python quality_gate.py --check
+
+  docker:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: kolesa-app:test
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Start the container and check it
+        run: |
+          docker run -d --name api -p 8000:8000 kolesa-app:test
+          for i in $(seq 1 30); do curl -sf localhost:8000/ready && break; sleep 2; done
+          curl -sf -X POST localhost:8000/analyze -H "Content-Type: application/json" -d '{"mileage": 90000}'
+          curl -sf localhost:8000/metrics | grep risk_level_total
+      - name: Log in to the registry
+        if: github.event_name == 'push'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Deliver the image
+        if: github.event_name == 'push'
+        run: |
+          image=ghcr.io/${GITHUB_REPOSITORY,,}
+          docker tag kolesa-app:test $image:${GITHUB_SHA::7}
+          docker tag kolesa-app:test $image:latest
+          docker push $image:${GITHUB_SHA::7}
+          docker push $image:latest
