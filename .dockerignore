@@ -1,0 +1,11 @@
+.git
+.venv
+sis3
+data/*
+!data/demo
+mlruns
+mlartifacts
+mlflow.db
+reports
+notebooks
+**/__pycache__

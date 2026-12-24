@@ -4,3 +4,15 @@ __pycache__/
 venv/
 mlflow.db
 mlruns/
+
+data/raw/
+data/photos/
+data/*.db
+data/*.jsonl
+data/*.log
+mlflow_tmp/
+*.pid
+.ipynb_checkpoints/
+mlartifacts/
+data/photo_scores.csv
+data/eval_cache.joblib

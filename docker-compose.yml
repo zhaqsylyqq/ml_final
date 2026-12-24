@@ -1,0 +1,57 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: kolesa
+      POSTGRES_PASSWORD: kolesa
+      POSTGRES_DB: kolesa
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kolesa"]
+      interval: 5s
+      retries: 10
+
+  mlflow:
+    image: kolesa-app
+    build: .
+    command: >
+      mlflow server --host 0.0.0.0 --port 5000 --allowed-hosts "*"
+      --backend-store-uri sqlite:////mlflow/mlflow.db --artifacts-destination /mlflow/mlartifacts
+    volumes:
+      - ./mlflow.db:/mlflow/mlflow.db
+      - ./mlartifacts:/mlflow/mlartifacts
+    ports:
+      - "5000:5000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:5000/health')"]
+      interval: 5s
+      retries: 20
+
+  api:
+    image: kolesa-app
+    environment:
+      DATABASE_URL: postgresql+psycopg2://kolesa:kolesa@postgres:5432/kolesa
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+    volumes:
+      - ${USERPROFILE:-~}/.cache/huggingface:/root/.cache/huggingface
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mlflow:
+        condition: service_healthy
+
+  streamlit:
+    image: kolesa-app
+    command: streamlit run app/streamlit_app.py --server.address 0.0.0.0 --server.headless true
+    environment:
+      API_URL: http://api:8000
+    ports:
+      - "8501:8501"
+    depends_on:
+      - api
+
+volumes:
+  pgdata:

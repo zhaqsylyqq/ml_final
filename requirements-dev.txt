@@ -1,0 +1,9 @@
+-r requirements.txt
+httpx==0.29.0
+ipykernel==7.4.0
+jupyter==1.1.1
+nbconvert==7.18.0
+pymupdf==2.3
+pytest==9.2.0
+python-pptx==1.0.2
+shap==0.54.1
