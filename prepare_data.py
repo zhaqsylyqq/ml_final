@@ -22,6 +22,7 @@ import io
 import json
 import os
 import re
+import time
 import zipfile
 
 import numpy as np
@@ -51,13 +52,26 @@ def to_number(text):
     return float(digits) if digits else np.nan
 
 
+def get_file(url, tries=5):
+    # servers can be busy (503), so we wait and try again
+    for i in range(tries):
+        try:
+            r = requests.get(url, timeout=120)
+            r.raise_for_status()
+            return r
+        except requests.RequestException as e:
+            if i == tries - 1:
+                raise
+            print("  try again:", str(e)[:80])
+            time.sleep(5 * 2 ** i)
+
+
 def download(name):
     path = f"data/open/{name}" + (".zip" if name.startswith("kaggle") else ".csv")
     if not os.path.exists(path):
         print("download", name)
         url = REJECTED if name == "rejected" else SOURCES[name]
-        r = requests.get(url, timeout=120)
-        r.raise_for_status()
+        r = get_file(url)
         with open(path, "wb") as f:
             f.write(r.content)
     check_hash(name, path)
