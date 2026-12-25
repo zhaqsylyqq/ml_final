@@ -11,7 +11,7 @@
  "panels": [
   {
    "id": 1,
-   "title": "Checks, all time",
+   "title": "Checks since start",
    "type": "stat",
    "datasource": {
     "type": "prometheus",
