@@ -1,0 +1,88 @@
+# Final project. 23B031056 Abdimutalipov Zhaxylyk, 23B030302 Kydyrbek Yerkezhan
+# gitops part: argo cd, argo rollouts (blue-green), sealed secrets, vpa. run it after playbook.yml -e gitops=true
+- name: Install the platform and give the application to argo cd
+  hosts: masters[0]
+  become: true
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+  tasks:
+    - name: Make namespaces
+      ansible.builtin.shell: k3s kubectl get ns {{ item }} || k3s kubectl create ns {{ item }}
+      loop: [argocd, argo-rollouts]
+      register: ns
+      changed_when: "'created' in ns.stdout"
+
+    - name: Install argo cd, argo rollouts and sealed secrets
+      ansible.builtin.command: k3s kubectl apply --server-side --force-conflicts -n {{ item.ns }} -f {{ item.url }}
+      loop:
+        - ns: argocd
+          url: https://raw.githubusercontent.com/argoproj/argo-cd/{{ argocd_version }}/manifests/install.yaml
+        - ns: argo-rollouts
+          url: https://github.com/argoproj/argo-rollouts/releases/download/{{ rollouts_version }}/install.yaml
+        - ns: kube-system
+          url: https://github.com/bitnami-labs/sealed-secrets/releases/download/{{ sealed_secrets_version }}/controller.yaml
+      register: apply
+      until: apply.rc == 0
+      retries: 3
+      delay: 10
+      changed_when: true
+
+    - name: Install vpa, only the part that gives advice
+      ansible.builtin.command: >
+        helm upgrade --install vpa vpa --repo https://charts.fairwinds.com/stable --version {{ vpa_chart_version }}
+        -n vpa --create-namespace --wait --timeout 5m
+        --set updater.enabled=false --set admissionController.enabled=false --set recommender.replicaCount=1
+      changed_when: true
+
+    # everybody can look at argo cd, nobody can change it from the page: changes go only through git
+    - name: Argo cd is only for reading
+      ansible.builtin.command:
+        argv: [k3s, kubectl, -n, argocd, patch, cm, "{{ item.name }}", --type, merge, -p, "{{ item.patch }}"]
+      loop:
+        - name: argocd-cm
+          patch: '{"data": {"users.anonymous.enabled": "true", "admin.enabled": "false", "timeout.reconciliation": "30s"}} '
+        - name: argocd-rbac-cm
+          patch: '{"data": {"policy.default": "role:public", "policy.csv": "p, role:public, applications, get, */*, allow"}} '
+        - name: argocd-cmd-params-cm
+          patch: '{"data": {"server.insecure": "true"}} '
+      register: patch
+      changed_when: "'no change' not in patch.stdout"
+      notify: Restart argo cd
+
+    - name: Restart now if settings were changed
+      ansible.builtin.meta: flush_handlers
+
+    - name: Wait for all of them
+      ansible.builtin.command: k3s kubectl -n {{ item.ns }} rollout status {{ item.name }} --timeout=300s
+      loop:
+        - {ns: argocd, name: deploy/argocd-server}
+        - {ns: argocd, name: deploy/argocd-repo-server}
+        - {ns: argocd, name: statefulset/argocd-application-controller}
+        - {ns: argo-rollouts, name: deploy/argo-rollouts}
+        - {ns: kube-system, name: deploy/sealed-secrets-controller}
+      changed_when: false
+
+    - name: Copy the description of our application
+      ansible.builtin.copy:
+        src: ../gitops/argocd.yaml
+        dest: /opt/odometer/argocd.yaml
+        mode: "0644"
+
+    - name: Give the application to argo cd
+      ansible.builtin.command: k3s kubectl apply -f /opt/odometer/argocd.yaml
+      register: app
+      changed_when: "'created' in app.stdout or 'configured' in app.stdout"
+
+    - name: Wait until the cluster is the same as git
+      ansible.builtin.command: >
+        k3s kubectl -n argocd get application odometer -o jsonpath='{.status.sync.status} {.status.health.status}'
+      register: status
+      until: status.stdout == 'Synced Healthy'
+      retries: 40
+      delay: 10
+      changed_when: false
+
+  handlers:
+    - name: Restart argo cd
+      ansible.builtin.command: k3s kubectl -n argocd rollout restart deploy/argocd-server statefulset/argocd-application-controller
+      changed_when: true

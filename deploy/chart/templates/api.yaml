@@ -1,5 +1,7 @@
-apiVersion: apps/v1
-kind: Deployment
+{{- $rollout := .Values.api.blueGreen }}
+# the API has no state, so it is a Deployment. with argo rollouts the same pods are updated by blue-green
+apiVersion: {{ $rollout | ternary "argoproj.io/v1alpha1" "apps/v1" }}
+kind: {{ $rollout | ternary "Rollout" "Deployment" }}
 metadata:
   name: api
   labels: {app: api}
@@ -7,7 +9,17 @@ spec:
   # no "replicas" here: the autoscaler decides
   revisionHistoryLimit: 3
   strategy:
+    {{- if $rollout }}
+    blueGreen:             # green = all new copies start near the old ones, visitors dont see them
+      activeService: api
+      previewService: api-preview
+      autoPromotionEnabled: true
+      scaleDownDelaySeconds: 60    # old copies wait 1 minute, we can go back at once
+      prePromotionAnalysis:        # green must give the right answer, else it gets no visitors
+        templates: [{templateName: api-smoke}]
+    {{- else }}
     rollingUpdate: {maxUnavailable: 0, maxSurge: 1}   # update without downtime
+    {{- end }}
   selector:
     matchLabels: {app: api}
   template:
@@ -19,6 +31,10 @@ spec:
     spec:
       automountServiceAccountToken: false
       securityContext: {runAsNonRoot: true, runAsUser: 1000, fsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
+      topologySpreadConstraints:     # copies live on different servers
+        - {maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: ScheduleAnyway, labelSelector: {matchLabels: {app: api}}}
+      nodeSelector: {{- toYaml .Values.nodeSelector | nindent 8 }}
+      tolerations: {{- toYaml .Values.moveFast | nindent 8 }}
       containers:
         - name: api
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
@@ -29,6 +45,9 @@ spec:
             - name: DB_PASSWORD
               valueFrom: {secretKeyRef: {name: "{{ .Values.postgres.secretName }}", key: password}}
             - {name: DATABASE_URL, value: "postgresql+psycopg2://kolesa:$(DB_PASSWORD)@postgres:5432/kolesa"}
+            {{- if .Values.tracing.enabled }}
+            - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://jaeger:4318"}
+            {{- end }}
           startupProbe:
             httpGet: {path: /health, port: 8000}
             periodSeconds: 3
@@ -59,7 +78,10 @@ apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata: {name: api}
 spec:
-  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: api}
+  scaleTargetRef:
+    apiVersion: {{ $rollout | ternary "argoproj.io/v1alpha1" "apps/v1" }}
+    kind: {{ $rollout | ternary "Rollout" "Deployment" }}
+    name: api
   minReplicas: {{ .Values.api.minReplicas }}
   maxReplicas: {{ .Values.api.maxReplicas }}
   metrics:
@@ -72,3 +94,31 @@ metadata: {name: api}
 spec:
   minAvailable: 1
   selector: {matchLabels: {app: api}}
+{{- if $rollout }}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: api-preview}
+spec:
+  selector: {app: api}
+  ports: [{port: 8000}]
+---
+# a car with a rolled back odometer: the new version must say HIGH 3 times
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata: {name: api-smoke}
+spec:
+  metrics:
+    - name: rollback-is-high
+      count: 3
+      interval: 3s
+      failureLimit: 0
+      successCondition: result == "HIGH"
+      provider:
+        web:
+          method: POST
+          url: http://api-preview.{{ .Release.Namespace }}.svc:8000/analyze
+          headers: [{key: Content-Type, value: application/json}]
+          jsonBody: {mileage: 90000}
+          jsonPath: "{$.risk.level}"
+{{- end }}

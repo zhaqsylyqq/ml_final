@@ -1,0 +1,12 @@
+[masters]
+%{ for name, node in masters ~}
+${name} ansible_host=${node.public_ip} private_ip=${node.private_ip}
+%{ endfor ~}
+
+[workers]
+%{ for name, node in workers ~}
+${name} ansible_host=${node.public_ip} private_ip=${node.private_ip}
+%{ endfor ~}
+
+[all:vars]
+ansible_user=ubuntu

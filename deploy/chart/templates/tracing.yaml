@@ -1,0 +1,40 @@
+{{- if .Values.tracing.enabled }}
+# jaeger keeps traces in memory: after a restart old traces are lost, for our demo it is enough
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jaeger
+  labels: {app: jaeger}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: jaeger}
+  template:
+    metadata:
+      labels: {app: jaeger}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: jaeger
+          image: {{ .Values.tracing.image }}
+          env: [{name: JAEGER_LISTEN_HOST, value: 0.0.0.0}]
+          ports: [{containerPort: 4318}, {containerPort: 16686}]
+          readinessProbe:
+            httpGet: {path: /, port: 16686}
+          resources:
+            requests: {cpu: 20m, memory: 100Mi}
+            limits: {memory: 800Mi}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          volumeMounts: [{name: tmp, mountPath: /tmp}]
+      volumes: [{name: tmp, emptyDir: {}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: jaeger}
+spec:
+  selector: {app: jaeger}
+  ports:
+    - {name: otlp, port: 4318}
+    - {name: ui, port: 16686}
+{{- end }}

@@ -1,0 +1,45 @@
+# RBAC: a teammate can look at pods and logs, but cant change anything and cant read passwords
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: viewer}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: viewer}
+rules:
+  - {apiGroups: [""], resources: [pods, pods/log, services, events], verbs: [get, list, watch]}
+  - {apiGroups: [apps, argoproj.io], resources: [deployments, statefulsets, replicasets, rollouts], verbs: [get, list, watch]}
+  - {apiGroups: [autoscaling], resources: [horizontalpodautoscalers], verbs: [get, list, watch]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: viewer}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: viewer}
+subjects: [{kind: ServiceAccount, name: viewer, namespace: {{ .Release.Namespace }}}]
+{{- if .Values.sealedDbPassword }}
+---
+# only the controller inside our cluster can open it
+apiVersion: bitnami.com/v1alpha1
+kind: SealedSecret
+metadata: {name: {{ .Values.postgres.secretName }}}
+spec:
+  encryptedData: {password: {{ .Values.sealedDbPassword }}}
+{{- end }}
+{{- if .Values.vpa }}
+{{- range list "api" "web" }}
+---
+# HPA changes the number of copies. VPA only gives advice (Off), together on cpu they would fight
+apiVersion: autoscaling.k8s.io/v1
+kind: VerticalPodAutoscaler
+metadata: {name: {{ . }}}
+spec:
+  targetRef:
+    {{- if and (eq . "api") $.Values.api.blueGreen }}
+    {apiVersion: argoproj.io/v1alpha1, kind: Rollout, name: api}
+    {{- else }}
+    {apiVersion: apps/v1, kind: Deployment, name: {{ . }}}
+    {{- end }}
+  updatePolicy: {updateMode: "Off"}
+{{- end }}
+{{- end }}

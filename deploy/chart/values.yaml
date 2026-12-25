@@ -4,6 +4,7 @@ image:
   pullPolicy: IfNotPresent
 
 api:
+  blueGreen: false    # true needs argo rollouts in the cluster
   minReplicas: 2      # one copy can die or be updated, the second one answers
   maxReplicas: 4
   cpuTarget: 70       # percent of the request, then a new copy is started
@@ -20,4 +21,34 @@ web:
 postgres:
   image: postgres:16-alpine
   storage: 1Gi
+  nodeSelector: {}
   secretName: odometer-db   # terraform or ansible creates it, the password is not in git
+
+# if a server dies, start the copy on another one after 20 seconds, not after 5 minutes
+moveFast:
+  - {key: node.kubernetes.io/not-ready, operator: Exists, effect: NoExecute, tolerationSeconds: 20}
+  - {key: node.kubernetes.io/unreachable, operator: Exists, effect: NoExecute, tolerationSeconds: 20}
+
+# public addresses through the cloudflare tunnel, for example zhax.date
+domain: ""
+tunnel:
+  id: ""
+  image: cloudflare/cloudflared:2026.12.2
+  secretName: cloudflare-tunnel
+
+# pool of servers for api and web, for example {pool: workers}
+nodeSelector: {}
+
+tracing:
+  enabled: false
+  image: jaegertracing/jaeger:2.23.0
+
+zeroTrust: false      # all connections are closed, only the needed ones are open
+sealedDbPassword: ""  # password encrypted with the key of the cluster, it is safe in git
+vpa: false            # advice about cpu and memory, needs the vpa recommender
+
+monitoring:
+  enabled: false
+  alertmanagerImage: prom/alertmanager:v0.35.1
+  prometheusImage: prom/prometheus:v3.1.0
+  grafanaImage: grafana/grafana:11.6.16

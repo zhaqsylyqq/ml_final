@@ -1,0 +1,127 @@
+{{- if .Values.zeroTrust }}
+# zero trust: first close everything, then open only the connections that we need
+{{- $traefik := dict "namespaceSelector" (dict "matchLabels" (dict "kubernetes.io/metadata.name" "kube-system")) "podSelector" (dict "matchLabels" (dict "app.kubernetes.io/name" "traefik")) }}
+{{- $internet := dict "ipBlock" (dict "cidr" "0.0.0.0/0" "except" (list "10.0.0.0/8" "172.16.0.0/12" "192.168.0.0/16" "169.254.0.0/16")) }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: close-everything}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: dns}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: api}
+spec:
+  podSelector: {matchLabels: {app: api}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app: web}}
+        - podSelector: {matchLabels: {app: prometheus}}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: argo-rollouts}}   # test of the green version
+        - {{- toYaml $traefik | nindent 10 }}
+      ports: [{port: 8000}]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: postgres}}}]
+      ports: [{port: 5432}]
+    - to: [{podSelector: {matchLabels: {app: jaeger}}}]
+      ports: [{port: 4318}]
+    - to:    # weights of CLIP for the photo check
+        - {{- toYaml $internet | nindent 10 }}
+      ports: [{port: 443}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: web}
+spec:
+  podSelector: {matchLabels: {app: web}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - {{- toYaml $traefik | nindent 10 }}
+      ports: [{port: 8501}]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: api}}}]
+      ports: [{port: 8000}]
+    - to: [{podSelector: {matchLabels: {app: jaeger}}}]
+      ports: [{port: 4318}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: cloudflared}
+spec:
+  podSelector: {matchLabels: {app: cloudflared}}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - {{- toYaml $internet | nindent 10 }}
+      ports: [{port: 7844, protocol: UDP}, {port: 7844, protocol: TCP}, {port: 443}]
+    - to:
+        - {{- toYaml $traefik | nindent 10 }}
+      ports: [{port: 8000}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: prometheus}
+spec:
+  podSelector: {matchLabels: {app: prometheus}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: grafana}}}]
+      ports: [{port: 9090}]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: api}}}]
+      ports: [{port: 8000}]
+    - to: [{podSelector: {matchLabels: {app: alertmanager}}}]
+      ports: [{port: 9093}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: grafana}
+spec:
+  podSelector: {matchLabels: {app: grafana}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - {{- toYaml $traefik | nindent 10 }}
+      ports: [{port: 3000}]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: prometheus}}}]
+      ports: [{port: 9090}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: alertmanager}
+spec:
+  podSelector: {matchLabels: {app: alertmanager}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: prometheus}}}]
+      ports: [{port: 9093}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: jaeger}
+spec:
+  podSelector: {matchLabels: {app: jaeger}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchExpressions: [{key: app, operator: In, values: [api, web]}]}}]
+      ports: [{port: 4318}]
+    - from:
+        - {{- toYaml $traefik | nindent 10 }}
+      ports: [{port: 16686}]
+{{- end }}

@@ -12,10 +12,12 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field
 
 from src import metrics
-from src.db import db_is_ok, log_prediction
+from src.db import db_is_ok, engine, log_prediction
 from src.service import analyze, load_examples, load_models
+from src.tracing import trace_api
 
 app = FastAPI(title="Odometer Fraud Risk API")
+trace_api(app, engine)
 
 models, model_source = load_models()
 with open("models/model_info.json") as f:

@@ -2,9 +2,15 @@
 # frontend. run: streamlit run app/streamlit_app.py
 
 import os
+import sys
 
 import requests
 import streamlit as st
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)   # streamlit sees only its own folder
+from src.tracing import trace_web  # noqa: E402
 
 API_URL = os.getenv("API_URL", "http://127.0.0.1:8000")
 API_KEY = os.getenv("API_KEY")
@@ -23,6 +29,7 @@ CITIES = {"Almaty": "Алматы", "Astana": "Астана", "Shymkent": "Шы�
           "Other": "Другой"}
 
 st.set_page_config(page_title="Odometer check", page_icon="🚗", layout="wide")
+st.cache_resource(trace_web)()   # one time, not on every click
 st.title("Odometer Fraud Risk & Fair Price")
 st.caption("Fill in the numbers from a car ad. No VIN and no payment needed.")
 

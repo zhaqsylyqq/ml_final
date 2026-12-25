@@ -13,14 +13,21 @@ spec:
     spec:
       automountServiceAccountToken: false
       securityContext: {runAsNonRoot: true, runAsUser: 1000, seccompProfile: {type: RuntimeDefault}}
+      topologySpreadConstraints:
+        - {maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: ScheduleAnyway, labelSelector: {matchLabels: {app: web}}}
+      nodeSelector: {{- toYaml .Values.nodeSelector | nindent 8 }}
+      tolerations: {{- toYaml .Values.moveFast | nindent 8 }}
       containers:
         - name: web
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          command: ["streamlit", "run", "app/streamlit_app.py", "--server.address", "0.0.0.0", "--server.headless", "true"]
+          command: ["streamlit", "run", "app/streamlit_app.py", "--server.address", "0.0.0.0", "--server.headless", "true", "--server.maxUploadSize", "10"]
           env:
             - {name: HOME, value: /tmp}
             - {name: API_URL, value: "http://api:8000"}
+            {{- if .Values.tracing.enabled }}
+            - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://jaeger:4318"}
+            {{- end }}
           ports: [{containerPort: 8501}]
           readinessProbe:
             httpGet: {path: /_stcore/health, port: 8501}
@@ -32,12 +39,18 @@ spec:
 ---
 apiVersion: v1
 kind: Service
-metadata: {name: web}
+metadata:
+  name: web
+  annotations:   # one visitor always goes to the same copy, streamlit keeps his session in memory
+    traefik.ingress.kubernetes.io/service.sticky.cookie: "true"
+    traefik.ingress.kubernetes.io/service.sticky.cookie.name: odometer
 spec:
   selector: {app: web}
   ports: [{port: 8501}]
 ---
-# only the web page is open to the outside, the API stays inside the cluster
+# without a domain: only the web page is open, the API stays inside the cluster
+# with a domain: page, API and grafana have their own names, see public.yaml
+{{- if not .Values.domain }}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata: {name: web}
@@ -48,3 +61,4 @@ spec:
           - path: /
             pathType: Prefix
             backend: {service: {name: web, port: {number: 8501}}}
+{{- end }}

@@ -9,6 +9,7 @@ import pandas as pd
 
 from src.features import make_features
 from src.risk import MIN_AGE, risk_features
+from src.tracing import tracer
 
 ADVICE = {
     "LOW": "Mileage looks normal. You can call the seller, do a usual check.",
@@ -44,14 +45,18 @@ def analyze(car, models, known_models):
     raw = pd.DataFrame([{f: car.get(f) for f in FIELDS}])
     df = make_features(raw)
 
-    q = models["mileage"].predict(df)
-    low, fair, high = models["price"].predict_range(df)
+    with tracer.start_as_current_span("model A mileage"):
+        q = models["mileage"].predict(df)
+    with tracer.start_as_current_span("model B price"):
+        low, fair, high = models["price"].predict_range(df)
     df = risk_features(df, q[:, 0], q[:, 1], q[:, 2], fair)
     df["q10"], df["q50"], df["q90"] = q[:, 0], q[:, 1], q[:, 2]
 
-    score = float(models["risk"].predict_proba(df)[0])
-    level = models["risk"].level(score)
-    reasons = models["risk"].explain(df, level)
+    with tracer.start_as_current_span("model C risk"):
+        score = float(models["risk"].predict_proba(df)[0])
+        level = models["risk"].level(score)
+    with tracer.start_as_current_span("reasons (SHAP)"):
+        reasons = models["risk"].explain(df, level)
     checked = bool(df["age"].iloc[0] >= MIN_AGE)
     if not checked:
         level = "LOW"

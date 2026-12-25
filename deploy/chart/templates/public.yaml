@@ -1,0 +1,118 @@
+{{- if .Values.domain }}
+# cloudflare tunnel: the pod opens the connection to cloudflare itself, so our servers have no open web ports
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: cloudflared}
+data:
+  config.yaml: |
+    tunnel: {{ .Values.tunnel.id }}
+    credentials-file: /etc/tunnel/credentials.json
+    metrics: 0.0.0.0:2000
+    no-autoupdate: true
+    ingress:
+      - service: http://traefik.kube-system.svc.cluster.local:80
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cloudflared
+  labels: {app: cloudflared}
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: cloudflared}
+  template:
+    metadata:
+      labels: {app: cloudflared}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 65532, fsGroup: 65532, seccompProfile: {type: RuntimeDefault}}
+      topologySpreadConstraints:
+        - {maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: ScheduleAnyway, labelSelector: {matchLabels: {app: cloudflared}}}
+      tolerations: {{- toYaml .Values.moveFast | nindent 8 }}
+      containers:
+        - name: cloudflared
+          image: {{ .Values.tunnel.image }}
+          args: [tunnel, --config, /etc/config/config.yaml, run]
+          readinessProbe:
+            httpGet: {path: /ready, port: 2000}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 20m, memory: 40Mi}
+            limits: {memory: 200Mi}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          volumeMounts:
+            - {name: config, mountPath: /etc/config}
+            - {name: tunnel, mountPath: /etc/tunnel}
+      volumes:
+        - {name: config, configMap: {name: cloudflared}}
+        - {name: tunnel, secret: {secretName: "{{ .Values.tunnel.secretName }}"}}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: web}
+spec:
+  rules:
+    - host: odometer.{{ .Values.domain }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: {service: {name: web, port: {number: 8501}}}
+---
+# one visitor cant send more than 10 requests per second to the public API
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata: {name: limit}
+spec:
+  rateLimit:
+    average: 10
+    burst: 20
+    sourceCriterion: {requestHeaderName: Cf-Connecting-Ip}
+---
+# /metrics and /photo-check are not public
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: api
+  annotations:
+    traefik.ingress.kubernetes.io/router.middlewares: {{ .Release.Namespace }}-limit@kubernetescrd
+spec:
+  rules:
+    - host: api.{{ .Values.domain }}
+      http:
+        paths:
+          {{- range list "/docs" "/openapi.json" "/ready" "/health" "/model-info" "/examples" "/analyze" }}
+          - path: {{ . }}
+            pathType: Exact
+            backend: {service: {name: api, port: {number: 8000}}}
+          {{- end }}
+{{- if .Values.monitoring.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: grafana}
+spec:
+  rules:
+    - host: grafana.{{ .Values.domain }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: {service: {name: grafana, port: {number: 3000}}}
+{{- end }}
+{{- if .Values.tracing.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: traces}
+spec:
+  rules:
+    - host: traces.{{ .Values.domain }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: {service: {name: jaeger, port: {number: 16686}}}
+{{- end }}
+{{- end }}

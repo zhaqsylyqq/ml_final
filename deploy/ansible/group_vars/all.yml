@@ -1,0 +1,16 @@
+k3s_version: v1.31.5+k3s1
+helm_version: v3.17.0
+helm_sha256: fb5d12662fde6eeff36ac4ccacbf3abed96b0ee2de07afdde4edb14e613aee24
+app_namespace: odometer
+image_repository: ghcr.io/zhaqsylyqq/ml_final
+image_tag: latest
+image_archive: ""   # file with the docker image, if the server cant download it
+ghcr_user: ""
+ghcr_token: ""
+domain: ""          # our cloudflare domain, empty = only http on the server address
+tunnel_file: ""     # key of the cloudflare tunnel, it is not in git
+gitops: false       # true = argo cd installs the application from git, run platform.yml after playbook.yml
+argocd_version: v3.6.7
+rollouts_version: v1.11.0
+sealed_secrets_version: v0.41.2
+vpa_chart_version: 5.2.3

@@ -45,10 +45,15 @@ jobs:
           terraform fmt -check -recursive deploy/terraform
           terraform -chdir=deploy/terraform init -input=false
           terraform -chdir=deploy/terraform validate
+          terraform fmt -check deploy/aws
+          terraform -chdir=deploy/aws init -input=false
+          terraform -chdir=deploy/aws validate
       - name: Helm chart
         run: |
           helm lint deploy/chart
           helm template odometer deploy/chart | docker run --rm -i ghcr.io/yannh/kubeconform:v0.6.7 -strict -summary
+          helm template odometer deploy/chart --set domain=zhax.date --set tunnel.id=test --set monitoring.enabled=true \
+            | docker run --rm -i ghcr.io/yannh/kubeconform:v0.6.7 -strict -summary -skip Middleware
       - name: Security scan of the settings
         run: docker run --rm -v "$PWD:/p:ro" aquasec/trivy:0.58.1 config --severity HIGH,CRITICAL --exit-code 1 --skip-dirs sis3 /p
       - name: Ansible

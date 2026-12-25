@@ -1,0 +1,35 @@
+# argo cd can take only our repository and can change only our namespace
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata: {name: odometer, namespace: argocd}
+spec:
+  sourceRepos: [https://github.com/zhaqsylyqq/ml_final]
+  destinations: [{server: https://kubernetes.default.svc, namespace: odometer}]
+  clusterResourceWhitelist: []
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: odometer, namespace: argocd}
+spec:
+  project: odometer
+  source:
+    repoURL: https://github.com/zhaqsylyqq/ml_final
+    targetRevision: main
+    path: deploy/chart
+    helm: {releaseName: odometer, valueFiles: [../gitops/values-aws.yaml]}
+  destination: {server: https://kubernetes.default.svc, namespace: odometer}
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}   # if somebody changes the cluster by hand, argo returns it
+    retry: {limit: 5, backoff: {duration: 10s, maxDuration: 1m}}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: argocd, namespace: argocd}
+spec:
+  rules:
+    - host: argocd.zhax.date
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: {service: {name: argocd-server, port: {number: 80}}}

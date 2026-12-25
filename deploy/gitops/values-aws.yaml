@@ -1,0 +1,14 @@
+# settings of our cluster in AWS. argo cd reads this file from git:
+# change a line, commit, push and the cluster changes itself
+image: {repository: ghcr.io/zhaqsylyqq/ml_final, tag: v3}
+domain: zhax.date
+tunnel: {id: 7ad51e45-3b85-40ef-916d-235c56943071}   # not a secret, the key is in the cluster
+nodeSelector: {pool: workers}
+zeroTrust: true
+vpa: true
+tracing: {enabled: true}
+monitoring: {enabled: true}
+api: {blueGreen: true}
+web: {replicas: 2}
+postgres:
+  nodeSelector: {kubernetes.io/hostname: master}   # its disk is on this server

@@ -1,36 +1,28 @@
 # Final project. 23B031056 Abdimutalipov Zhaxylyk, 23B030302 Kydyrbek Yerkezhan
-# clean Ubuntu server -> k3s -> our application
-# ansible-playbook -i inventory.ini playbook.yml -e image_tag=<commit> -e ghcr_user=<name> -e ghcr_token=<token>
-- name: Install k3s and the odometer project
-  hosts: servers
+# clean Ubuntu servers -> k3s cluster -> our application. works with one server too
+# ansible-playbook -i inventory.ini playbook.yml -e image_tag=<commit> -e domain=zhax.date -e tunnel_file=tunnel.json
+- name: Prepare all servers
+  hosts: masters:workers
   become: true
-  vars:
-    k3s_version: v1.31.5+k3s1
-    helm_version: v3.17.0
-    helm_sha256: fb5d12662fde6eeff36ac4ccacbf3abed96b0ee2de07afdde4edb14e613aee24
-    app_namespace: odometer
-    image_repository: ghcr.io/zhaqsylyqq/ml_final
-    image_tag: latest
-    image_archive: ""   # file with the docker image, if the server cant download it
-    ghcr_user: ""
-    ghcr_token: ""
-  environment:
-    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
-
   tasks:
+    - name: Wait for a new server
+      ansible.builtin.wait_for_connection:
+        timeout: 180
+
     - name: Check the server
       ansible.builtin.assert:
         that:
           - ansible_facts.os_family == "Debian"
           - ansible_facts.architecture == "x86_64"
-          - ansible_facts.memtotal_mb >= 3500
-        fail_msg: We need Ubuntu or Debian, x86_64, 4 GB of memory
+          - ansible_facts.memtotal_mb >= 1700
+        fail_msg: We need Ubuntu or Debian, x86_64, 2 GB of memory for the master and 4 GB for a worker
 
     - name: Install small tools
       ansible.builtin.apt:
         name: [curl, ca-certificates, tar]
         update_cache: true
         cache_valid_time: 3600
+        lock_timeout: 300
 
     - name: Make a folder for k3s settings
       ansible.builtin.file:
@@ -38,7 +30,7 @@
         state: directory
         mode: "0755"
 
-    - name: Give k3s the key of our private registry
+    - name: Give k3s the key of a private registry
       ansible.builtin.copy:
         dest: /etc/rancher/k3s/registries.yaml
         mode: "0600"
@@ -57,23 +49,172 @@
         url: https://raw.githubusercontent.com/k3s-io/k3s/{{ k3s_version | urlencode }}/install.sh
         dest: /usr/local/bin/k3s-install.sh
         mode: "0755"
+      register: download
+      until: download is succeeded
+      retries: 5
+      delay: 5
 
-    - name: Install k3s
+  handlers:
+    - name: Restart k3s
+      ansible.builtin.systemd_service:
+        name: "{{ 'k3s' if inventory_hostname in groups['masters'] else 'k3s-agent' }}"
+        state: restarted
+      failed_when: false   # on the first run k3s is not installed yet
+
+- name: Start the first master
+  hosts: masters[0]
+  become: true
+  tasks:
+    - name: Write settings of the first master
+      ansible.builtin.copy:
+        dest: /etc/rancher/k3s/config.yaml
+        mode: "0600"
+        content: |
+          node-name: {{ inventory_hostname }}
+          node-ip: {{ private_ip }}
+          write-kubeconfig-mode: "0600"
+          secrets-encryption: true
+          {{ 'cluster-init: true' if groups['masters'] | length > 1 else '' }}
+      notify: Restart the master
+
+    - name: Install the k3s server
+      ansible.builtin.command: /usr/local/bin/k3s-install.sh server
+      args:
+        creates: /usr/local/bin/k3s
+      environment:
+        INSTALL_K3S_VERSION: "{{ k3s_version }}"
+
+    - name: Restart now if settings were changed
+      ansible.builtin.meta: flush_handlers
+
+    - name: Read the key for other servers
+      ansible.builtin.slurp:
+        src: /var/lib/rancher/k3s/server/token
+      register: node_token
+      no_log: true
+
+  handlers:
+    - name: Restart the master
+      ansible.builtin.systemd_service:
+        name: k3s
+        state: restarted
+
+- name: Join other masters, 3 masters keep the state of the cluster together in etcd
+  hosts: masters[1:]
+  become: true
+  serial: 1
+  tasks:
+    - name: Write settings of the master
+      ansible.builtin.copy:
+        dest: /etc/rancher/k3s/config.yaml
+        mode: "0600"
+        content: |
+          server: https://{{ hostvars[groups['masters'][0]].private_ip }}:6443
+          token: "{{ hostvars[groups['masters'][0]].node_token.content | b64decode | trim }}"
+          node-name: {{ inventory_hostname }}
+          node-ip: {{ private_ip }}
+          write-kubeconfig-mode: "0600"
+          secrets-encryption: true
+      no_log: true
+
+    - name: Install the k3s server
+      ansible.builtin.command: /usr/local/bin/k3s-install.sh server
+      args:
+        creates: /usr/local/bin/k3s
+      environment:
+        INSTALL_K3S_VERSION: "{{ k3s_version }}"
+
+- name: Join the workers
+  hosts: workers
+  become: true
+  tasks:
+    - name: Install the k3s agent
       ansible.builtin.command: /usr/local/bin/k3s-install.sh
       args:
         creates: /usr/local/bin/k3s
       environment:
         INSTALL_K3S_VERSION: "{{ k3s_version }}"
-        INSTALL_K3S_EXEC: "server --write-kubeconfig-mode 600"
+        INSTALL_K3S_EXEC: agent --node-name {{ inventory_hostname }} --node-ip {{ private_ip }}
+        K3S_URL: https://{{ hostvars[groups['masters'][0]].private_ip }}:6443
+        K3S_TOKEN: "{{ hostvars[groups['masters'][0]].node_token.content | b64decode | trim }}"
+      no_log: true
 
-    - name: Restart k3s now if its settings were changed
-      ansible.builtin.meta: flush_handlers
+- name: Load the image from a file, if the servers cant download it
+  hosts: masters:workers
+  become: true
+  tasks:
+    - name: Load the image
+      when: image_archive | length > 0
+      block:
+        - name: Look which images we have
+          ansible.builtin.command: k3s ctr -n k8s.io images ls -q
+          register: images
+          changed_when: false
 
-    - name: Wait until the server is ready
-      ansible.builtin.command: k3s kubectl wait --for=condition=Ready node --all --timeout=10s
-      register: node
-      until: node.rc == 0
-      retries: 20
+        - name: Load the archive
+          ansible.builtin.command: k3s ctr -n k8s.io images import {{ image_archive }}
+          when: image_repository ~ ":" ~ image_tag not in images.stdout_lines
+          changed_when: true
+
+- name: Install the application
+  hosts: masters[0]
+  become: true
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+  tasks:
+    - name: Wait until all servers are ready
+      ansible.builtin.shell: |
+        set -o pipefail
+        test "$(k3s kubectl get nodes --no-headers | grep -cw Ready)" -eq {{ groups['masters'] | length + groups['workers'] | length }}
+      args:
+        executable: /bin/bash
+      register: nodes
+      until: nodes.rc == 0
+      retries: 30
+      delay: 5
+      changed_when: false
+
+    - name: Mark two pools of servers
+      ansible.builtin.command: >
+        k3s kubectl label node {{ item }} --overwrite
+        pool={{ 'workers' if item in groups['workers'] or not groups['workers'] else 'control' }}
+      loop: "{{ groups['masters'] + groups['workers'] }}"
+      register: label
+      changed_when: "'not labeled' not in label.stdout"
+
+    - name: Small pods and system pods prefer the workers
+      ansible.builtin.command: >
+        k3s kubectl taint node {{ item }} --overwrite node-role.kubernetes.io/control-plane=:PreferNoSchedule
+      loop: "{{ groups['masters'] }}"
+      when: groups['workers'] | length > 0
+      changed_when: false
+
+    - name: Two copies of traefik on different servers
+      ansible.builtin.copy:
+        dest: /var/lib/rancher/k3s/server/manifests/traefik-config.yaml
+        mode: "0600"
+        content: |
+          apiVersion: helm.cattle.io/v1
+          kind: HelmChartConfig
+          metadata: {name: traefik, namespace: kube-system}
+          spec:
+            valuesContent: |-
+              deployment: {replicas: 2}
+              tolerations:
+                - {key: node.kubernetes.io/not-ready, operator: Exists, effect: NoExecute, tolerationSeconds: 20}
+                - {key: node.kubernetes.io/unreachable, operator: Exists, effect: NoExecute, tolerationSeconds: 20}
+              topologySpreadConstraints:
+                - maxSkew: 1
+                  topologyKey: kubernetes.io/hostname
+                  whenUnsatisfiable: ScheduleAnyway
+                  labelSelector: {matchLabels: {app.kubernetes.io/name: traefik}}
+      when: groups['workers'] | length > 0
+
+    - name: Wait for traefik, our chart needs it
+      ansible.builtin.command: k3s kubectl wait --for=condition=Established crd/middlewares.traefik.io --timeout=10s
+      register: crd
+      until: crd.rc == 0
+      retries: 30
       delay: 5
       changed_when: false
 
@@ -92,29 +233,24 @@
         extra_opts: [--strip-components=1, linux-amd64/helm]
         creates: /usr/local/bin/helm
 
-    - name: Look which images we have
-      ansible.builtin.command: k3s ctr -n k8s.io images ls -q
-      register: images
-      changed_when: false
-
-    - name: Load the image from a file
-      ansible.builtin.command: k3s ctr -n k8s.io images import {{ image_archive }}
-      when:
-        - image_archive | length > 0
-        - image_repository ~ ":" ~ image_tag not in images.stdout_lines
-      changed_when: true
-
-    - name: Copy our chart
+    - name: Copy our chart and monitoring files
       ansible.builtin.copy:
-        src: ../chart
+        src: "{{ item }}"
         dest: /opt/odometer/
         mode: "0644"
         directory_mode: "0755"
+      loop: [../chart, ../../monitoring]
 
     - name: Make a namespace
       ansible.builtin.shell: k3s kubectl get ns {{ app_namespace }} || k3s kubectl create ns {{ app_namespace }}
       register: ns
       changed_when: "'created' in ns.stdout"
+
+    - name: Forbid root containers in our namespace, kubernetes itself rejects them
+      ansible.builtin.command: >
+        k3s kubectl label ns {{ app_namespace }} --overwrite pod-security.kubernetes.io/enforce=restricted
+      register: psa
+      changed_when: "'not labeled' not in psa.stdout"
 
     - name: Make a random database password, only one time
       ansible.builtin.shell: |
@@ -128,24 +264,66 @@
       changed_when: "'created' in secret.stdout"
       no_log: true
 
+    - name: Give the cluster the key of the cloudflare tunnel
+      ansible.builtin.shell: |
+        set -o pipefail
+        base64 -d | k3s kubectl -n {{ app_namespace }} create secret generic cloudflare-tunnel \
+          --from-file=credentials.json=/dev/stdin --dry-run=client -o yaml | k3s kubectl apply -f -
+      args:
+        executable: /bin/bash
+        stdin: "{{ lookup('ansible.builtin.file', tunnel_file) | b64encode }}"
+      when: domain | length > 0
+      register: tunnel
+      changed_when: "'unchanged' not in tunnel.stdout"
+      no_log: true
+
+    - name: Give the cluster our dashboard and alerts
+      ansible.builtin.shell: |
+        set -o pipefail
+        k3s kubectl -n {{ app_namespace }} create configmap {{ item.name }} \
+          --from-file=/opt/odometer/monitoring/{{ item.file }} --dry-run=client -o yaml | k3s kubectl apply -f -
+      args:
+        executable: /bin/bash
+      loop:
+        - {name: prometheus-rules, file: alerts.yml}
+        - {name: grafana-dashboards, file: grafana/dashboards/odometer.json}
+        - {name: grafana-provider, file: grafana/provisioning/dashboards/dashboards.yml}
+        - {name: grafana-datasources, file: grafana/provisioning/datasources/prometheus.yml}
+      register: config
+      changed_when: "'unchanged' not in config.stdout"
+
+    - name: Write settings of this installation
+      when: not gitops
+      ansible.builtin.copy:
+        dest: /opt/odometer/values.yaml
+        mode: "0600"
+        content: |
+          image: {repository: "{{ image_repository }}", tag: "{{ image_tag }}"}
+          domain: "{{ domain }}"
+          tunnel: {id: "{{ (lookup('ansible.builtin.file', tunnel_file) | from_json).TunnelID if domain else '' }}"}
+          nodeSelector: {pool: workers}
+          tracing: {enabled: true}
+          zeroTrust: true
+          monitoring: {enabled: true}
+          web: {replicas: {{ 2 if groups['workers'] else 1 }}}
+          postgres:
+            nodeSelector: {kubernetes.io/hostname: {{ inventory_hostname }}}
+
     - name: Install or update the application, go back if it is not healthy
       ansible.builtin.command: >
         helm upgrade --install odometer /opt/odometer/chart -n {{ app_namespace }} --atomic --timeout 10m
-        --set image.repository={{ image_repository }} --set-string image.tag={{ image_tag }}
+        -f /opt/odometer/values.yaml
+      when: not gitops   # with gitops argo cd installs it, see platform.yml
       register: release
       changed_when: true
 
     - name: The page must open
+      when: not gitops
       ansible.builtin.uri:
         url: http://127.0.0.1/_stcore/health
+        headers:
+          Host: "{{ 'odometer.' ~ domain if domain else 'localhost' }}"
       register: page
       until: page.status == 200
       retries: 20
       delay: 3
-
-  handlers:
-    - name: Restart k3s
-      ansible.builtin.systemd_service:
-        name: k3s
-        state: restarted
-      failed_when: false
