@@ -6,7 +6,7 @@ import json
 import os
 import time
 
-from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, Response, UploadFile
+from fastapi import BackgroundTasks, Depends, FastAPI, File, Header, HTTPException, Request, Response, UploadFile
 from PIL import Image
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field
@@ -80,12 +80,13 @@ def health():
 
 @app.get("/ready")
 def ready():
-    # can we answer: models are loaded and database works
+    # can we answer: models are loaded. the database is only a journal, without it we still answer
     try:
         db_is_ok()
+        database = "ok"
     except Exception:
-        raise HTTPException(503, "database is not ready")
-    return {"status": "ready", "models": model_source, "versions": model_info["versions"]}
+        database = "down"
+    return {"status": "ready", "database": database, "models": model_source, "versions": model_info["versions"]}
 
 
 @app.get("/metrics")
@@ -104,7 +105,7 @@ def examples():
 
 
 @app.post("/analyze", dependencies=[Depends(check_key)])
-def analyze_car(car: Car):
+def analyze_car(car: Car, tasks: BackgroundTasks):
     car = car.model_dump()
     try:
         result = analyze(car, models, model_info["models"])
@@ -113,8 +114,7 @@ def analyze_car(car: Car):
     metrics.RISK.labels(result["risk"]["level"]).inc()
     if result["risk"]["checked"]:
         metrics.SCORE.observe(result["risk"]["score"])
-    with tracer.start_as_current_span("save to database"):
-        save_to_db(car, result)
+    tasks.add_task(save_to_db, car, result)   # after the answer, the visitor doesnt wait for the database
     return result
 
 
@@ -136,12 +136,13 @@ def photo_check(file: UploadFile = File(...)):
 def save_to_db(car, r):
     # every request is saved, later we can check drift on it (monitor.py)
     try:
-        log_prediction({
-            "model": car["model"], "year": car["year"], "price": car["price"], "mileage": car["mileage"],
-            "q10": r["mileage_range"]["q10"], "q50": r["mileage_range"]["q50"], "q90": r["mileage_range"]["q90"],
-            "fair_price": r["price_range"]["fair"], "risk_score": r["risk"]["score"], "risk_level": r["risk"]["level"],
-            "model_version": str(model_info["versions"]["risk"]), "details": {"reasons": r["reasons"]},
-        })
+        with tracer.start_as_current_span("save to database"):
+            log_prediction({
+                "model": car["model"], "year": car["year"], "price": car["price"], "mileage": car["mileage"],
+                "q10": r["mileage_range"]["q10"], "q50": r["mileage_range"]["q50"], "q90": r["mileage_range"]["q90"],
+                "fair_price": r["price_range"]["fair"], "risk_score": r["risk"]["score"], "risk_level": r["risk"]["level"],
+                "model_version": str(model_info["versions"]["risk"]), "details": {"reasons": r["reasons"]},
+            })
     except Exception as e:
         metrics.DB_ERRORS.inc()
         print("cant save prediction:", str(e)[:200])

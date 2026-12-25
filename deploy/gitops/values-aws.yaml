@@ -1,6 +1,6 @@
 # settings of our cluster in AWS. argo cd reads this file from git:
 # change a line, commit, push and the cluster changes itself
-image: {repository: ghcr.io/zhaqsylyqq/ml_final, tag: v4}
+image: {repository: ghcr.io/zhaqsylyqq/ml_final, tag: v5}
 domain: zhax.date
 tunnel: {id: 7ad51e45-3b85-40ef-916d-235c56943071}   # not a secret, the key is in the cluster
 nodeSelector: {pool: workers}

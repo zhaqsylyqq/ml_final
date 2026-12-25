@@ -9,7 +9,9 @@ from sqlalchemy import JSON, BigInteger, Column, DateTime, Float, Integer, MetaD
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///data/kolesa.db")
 
-engine = create_engine(DATABASE_URL)
+# if the database server is dead, we wait only 2 seconds
+limits = {"connect_timeout": 2, "tcp_user_timeout": 2000} if DATABASE_URL.startswith("postgresql") else {}
+engine = create_engine(DATABASE_URL, connect_args=limits, pool_pre_ping=True)
 metadata = MetaData()
 
 listings = Table(
