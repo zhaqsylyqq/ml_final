@@ -342,7 +342,7 @@
    "targets": [
     {
      "refId": "A",
-     "expr": "drift_psi",
+     "expr": "max by (feature) (drift_psi)",
      "legendFormat": "{{feature}}"
     }
    ],
@@ -380,7 +380,7 @@
    "targets": [
     {
      "refId": "A",
-     "expr": "model_version",
+     "expr": "max by (model) (model_version)",
      "legendFormat": "{{model}}"
     }
    ],

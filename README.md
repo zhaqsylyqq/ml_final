@@ -45,12 +45,42 @@ No phones or seller names are used.
 | CI: style, tests, metric limits, docker build, real request | `.github/workflows/ci.yml` |
 | deploy to a real k3s cluster in CI, failure test | `deploy/up.sh`, `deploy/break_test.sh` |
 | delivery: image in GitHub registry (private) | `ghcr.io/zhaqsylyqq/ml_final` |
-| infrastructure as code | `deploy/`: Helm chart, Terraform, Ansible |
+| public cluster in AWS, GitOps, blue-green, zero trust, tracing | `deploy/aws`, `deploy/ansible`, `deploy/gitops`, `deploy/chart` |
 | retraining every Monday or by hand | `.github/workflows/retrain.yml` |
 | monitoring, drift (PSI), 5 alerts | `src/metrics.py`, `monitoring/` |
 | health checks, API key (env `API_KEY`) | `/health`, `/ready`, `api/main.py` |
 
-Not built: public server, automatic start of retraining after an alert.
+Not built: second copy of the database, messages from Alertmanager, automatic start of retraining after an alert.
+
+## Public version
+
+| address | what is it |
+|---|---|
+| https://zhax.date | the app |
+| https://api.zhax.date/docs | API, 10 requests per second for one visitor |
+| https://grafana.zhax.date/d/odometer | dashboard, only for looking |
+| https://argocd.zhax.date | state of the cluster and Git, only for looking |
+| https://traces.zhax.date | time of every step in one request |
+
+```
+browser -> Cloudflare (https) -> tunnel -> Traefik -> web (2 copies) -> api (2-4 copies) -> Postgres
+GitHub  -> Argo CD -> Helm chart -> cluster (3 masters, 3 workers)
+```
+
+How to build it from zero:
+
+```
+cd deploy/aws && terraform init && terraform apply     # needs admin_cidrs and public_key, writes inventory.ini
+cd ../ansible
+ansible-playbook -i inventory.ini playbook.yml -e gitops=true -e domain=<domain> -e tunnel_file=<key of the tunnel>
+ansible-playbook -i inventory.ini platform.yml         # argo cd, argo rollouts, sealed secrets, vpa
+```
+
+- New version: change `image.tag` in `deploy/gitops/values-aws.yaml` and push. Argo CD starts the green copies, they are tested, then they get visitors.
+- The image in the GitHub registry is private, so give Ansible `ghcr_user` and `ghcr_token`, or load the image with `image_archive`.
+- For a new cluster make a new `sealedDbPassword` with `kubeseal`, the old one opens only in the old cluster.
+- Failure test from the internet: `python deploy/public_test.py https://api.zhax.date 60`, and reset a server at this time.
+- **After the defense delete everything, it uses AWS credits:** `terraform destroy` in `deploy/aws`.
 
 ## Run with docker
 
@@ -158,5 +188,5 @@ sis3/              our old SIS3 project
 6. Open `notebooks/final_project.ipynb` (all cells are executed, dont rerun).
 7. Open `reports/slides.pptx`.
 8. If docker doesnt work: `docker compose down` and use "Run without docker".
-9. The demo doesnt need internet.
+9. The demo on the laptop doesnt need internet. With internet open also https://zhax.date and the 4 pages from "Public version".
 10. Dont start k3s and compose together. k3s is only for a question about DevOps: show `deploy/` and the green CI run.
