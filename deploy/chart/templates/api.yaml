@@ -52,8 +52,8 @@ spec:
             httpGet: {path: /health, port: 8000}
             periodSeconds: 3
             failureThreshold: 40
-          readinessProbe:      # no requests until models and database are ready
-            httpGet: {path: /ready, port: 8000}
+          readinessProbe:      # models are loaded before the port opens. we dont check the database here:
+            httpGet: {path: /health, port: 8000}   # if it dies, the API must still answer (we saw it in a test)
             periodSeconds: 5
             timeoutSeconds: 5
           livenessProbe:       # restart if the process hangs
