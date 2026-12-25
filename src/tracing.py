@@ -23,12 +23,10 @@ def start_tracing(name):
     return True
 
 
-def trace_api(app, engine):
+def trace_api(app):
     if start_tracing("api"):
         from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
-        from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
         FastAPIInstrumentor.instrument_app(app, excluded_urls="health,ready,metrics", exclude_spans=["send", "receive"])
-        SQLAlchemyInstrumentor().instrument(engine=engine)
 
 
 def trace_web():

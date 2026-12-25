@@ -12,12 +12,12 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field
 
 from src import metrics
-from src.db import db_is_ok, engine, log_prediction
+from src.db import db_is_ok, log_prediction
 from src.service import analyze, load_examples, load_models
-from src.tracing import trace_api
+from src.tracing import trace_api, tracer
 
 app = FastAPI(title="Odometer Fraud Risk API")
-trace_api(app, engine)
+trace_api(app)
 
 models, model_source = load_models()
 with open("models/model_info.json") as f:
@@ -113,7 +113,8 @@ def analyze_car(car: Car):
     metrics.RISK.labels(result["risk"]["level"]).inc()
     if result["risk"]["checked"]:
         metrics.SCORE.observe(result["risk"]["score"])
-    save_to_db(car, result)
+    with tracer.start_as_current_span("save to database"):
+        save_to_db(car, result)
     return result
 
 
