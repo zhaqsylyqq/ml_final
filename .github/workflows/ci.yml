@@ -32,8 +32,30 @@ jobs:
       - name: Models are not worse than the limits
         run: python quality_gate.py --check
 
+  infrastructure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.5
+      - name: Terraform
+        run: |
+          terraform fmt -check -recursive deploy/terraform
+          terraform -chdir=deploy/terraform init -input=false
+          terraform -chdir=deploy/terraform validate
+      - name: Helm chart
+        run: |
+          helm lint deploy/chart
+          helm template odometer deploy/chart | docker run --rm -i ghcr.io/yannh/kubeconform:v0.6.7 -strict -summary
+      - name: Ansible
+        run: |
+          pip install ansible-core==2.18.1 ansible-lint==25.1.0
+          ansible-lint deploy/ansible/playbook.yml
+
   docker:
-    needs: test
+    needs: [test, infrastructure]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -53,6 +75,17 @@ jobs:
           for i in $(seq 1 30); do curl -sf localhost:8000/ready && break; sleep 2; done
           curl -sf -X POST localhost:8000/analyze -H "Content-Type: application/json" -d '{"mileage": 90000}'
           curl -sf localhost:8000/metrics | grep risk_level_total
+      - name: Deploy to a real k3s cluster with terraform
+        run: |
+          docker rm -f api
+          curl -sfL -o k3d https://github.com/k3d-io/k3d/releases/download/v5.8.3/k3d-linux-amd64
+          echo "dbaa79a76ace7f4ca230a1ff41dc7d8a5036a8ad0309e9c54f9bf3836dbe853e  k3d" | sha256sum -c
+          sudo install k3d /usr/local/bin/k3d
+          docker tag kolesa-app:test ghcr.io/zhaqsylyqq/ml_final:local
+          bash deploy/up.sh
+          curl -sf --retry 10 --retry-all-errors --retry-delay 3 localhost:8080/_stcore/health
+      - name: Kill a pod and update under load, no request may be lost
+        run: bash deploy/break_test.sh
       - name: Log in to the registry
         if: github.event_name == 'push'
         uses: docker/login-action@v3

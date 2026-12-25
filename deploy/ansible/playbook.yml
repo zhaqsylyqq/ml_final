@@ -1,0 +1,151 @@
+# Final project. 23B031056 Abdimutalipov Zhaxylyk, 23B030302 Kydyrbek Yerkezhan
+# clean Ubuntu server -> k3s -> our application
+# ansible-playbook -i inventory.ini playbook.yml -e image_tag=<commit> -e ghcr_user=<name> -e ghcr_token=<token>
+- name: Install k3s and the odometer project
+  hosts: servers
+  become: true
+  vars:
+    k3s_version: v1.31.5+k3s1
+    helm_version: v3.17.0
+    helm_sha256: fb5d12662fde6eeff36ac4ccacbf3abed96b0ee2de07afdde4edb14e613aee24
+    app_namespace: odometer
+    image_repository: ghcr.io/zhaqsylyqq/ml_final
+    image_tag: latest
+    image_archive: ""   # file with the docker image, if the server cant download it
+    ghcr_user: ""
+    ghcr_token: ""
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+
+  tasks:
+    - name: Check the server
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.os_family == "Debian"
+          - ansible_facts.architecture == "x86_64"
+          - ansible_facts.memtotal_mb >= 3500
+        fail_msg: We need Ubuntu or Debian, x86_64, 4 GB of memory
+
+    - name: Install small tools
+      ansible.builtin.apt:
+        name: [curl, ca-certificates, tar]
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Make a folder for k3s settings
+      ansible.builtin.file:
+        path: /etc/rancher/k3s
+        state: directory
+        mode: "0755"
+
+    - name: Give k3s the key of our private registry
+      ansible.builtin.copy:
+        dest: /etc/rancher/k3s/registries.yaml
+        mode: "0600"
+        content: |
+          configs:
+            ghcr.io:
+              auth:
+                username: "{{ ghcr_user }}"
+                password: "{{ ghcr_token }}"
+      when: ghcr_token | length > 0
+      no_log: true
+      notify: Restart k3s
+
+    - name: Download the k3s installer
+      ansible.builtin.get_url:
+        url: https://raw.githubusercontent.com/k3s-io/k3s/{{ k3s_version | urlencode }}/install.sh
+        dest: /usr/local/bin/k3s-install.sh
+        mode: "0755"
+
+    - name: Install k3s
+      ansible.builtin.command: /usr/local/bin/k3s-install.sh
+      args:
+        creates: /usr/local/bin/k3s
+      environment:
+        INSTALL_K3S_VERSION: "{{ k3s_version }}"
+        INSTALL_K3S_EXEC: "server --write-kubeconfig-mode 600"
+
+    - name: Restart k3s now if its settings were changed
+      ansible.builtin.meta: flush_handlers
+
+    - name: Wait until the server is ready
+      ansible.builtin.command: k3s kubectl wait --for=condition=Ready node --all --timeout=10s
+      register: node
+      until: node.rc == 0
+      retries: 20
+      delay: 5
+      changed_when: false
+
+    - name: Download helm
+      ansible.builtin.get_url:
+        url: https://get.helm.sh/helm-{{ helm_version }}-linux-amd64.tar.gz
+        dest: /opt/helm.tar.gz
+        checksum: sha256:{{ helm_sha256 }}
+        mode: "0644"
+
+    - name: Unpack helm
+      ansible.builtin.unarchive:
+        src: /opt/helm.tar.gz
+        dest: /usr/local/bin
+        remote_src: true
+        extra_opts: [--strip-components=1, linux-amd64/helm]
+        creates: /usr/local/bin/helm
+
+    - name: Look which images we have
+      ansible.builtin.command: k3s ctr -n k8s.io images ls -q
+      register: images
+      changed_when: false
+
+    - name: Load the image from a file
+      ansible.builtin.command: k3s ctr -n k8s.io images import {{ image_archive }}
+      when:
+        - image_archive | length > 0
+        - image_repository ~ ":" ~ image_tag not in images.stdout_lines
+      changed_when: true
+
+    - name: Copy our chart
+      ansible.builtin.copy:
+        src: ../chart
+        dest: /opt/odometer/
+        mode: "0644"
+        directory_mode: "0755"
+
+    - name: Make a namespace
+      ansible.builtin.shell: k3s kubectl get ns {{ app_namespace }} || k3s kubectl create ns {{ app_namespace }}
+      register: ns
+      changed_when: "'created' in ns.stdout"
+
+    - name: Make a random database password, only one time
+      ansible.builtin.shell: |
+        set -o pipefail
+        k3s kubectl -n {{ app_namespace }} get secret odometer-db && exit 0
+        k3s kubectl -n {{ app_namespace }} create secret generic odometer-db \
+          --from-literal=password=$(head -c 18 /dev/urandom | od -An -tx1 | tr -d ' \n')
+      args:
+        executable: /bin/bash
+      register: secret
+      changed_when: "'created' in secret.stdout"
+      no_log: true
+
+    - name: Install or update the application, go back if it is not healthy
+      ansible.builtin.command: >
+        helm upgrade --install odometer /opt/odometer/chart -n {{ app_namespace }} --atomic --timeout 10m
+        --set image.repository={{ image_repository }} --set-string image.tag={{ image_tag }}
+      register: release
+      changed_when: true
+
+    - name: The page must open
+      ansible.builtin.uri:
+        url: http://127.0.0.1/_stcore/health
+      register: page
+      until: page.status == 200
+      retries: 20
+      delay: 3
+
+  handlers:
+    - name: Restart k3s
+      ansible.builtin.systemd_service:
+        name: k3s
+        state: restarted
+      failed_when: false

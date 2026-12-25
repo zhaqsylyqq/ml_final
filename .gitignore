@@ -16,3 +16,11 @@ mlflow_tmp/
 mlruns/
 venv/
 catboost_info/
+
+# terraform: state has the password inside
+.terraform/
+*.tfstate*
+*.tfvars
+kubeconfig*
+deploy/ansible/inventory.ini
+deploy/*.log

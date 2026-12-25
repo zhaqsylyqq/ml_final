@@ -1,0 +1,22 @@
+# Final project. 23B031056 Abdimutalipov Zhaxylyk, 23B030302 Kydyrbek Yerkezhan
+# small k3s cluster inside docker, only for our laptop and for CI
+apiVersion: k3d.io/v1alpha5
+kind: Simple
+metadata:
+  name: odometer
+servers: 1
+agents: 0
+kubeAPI:            # only this computer can manage the cluster
+  host: 127.0.0.1
+  hostIP: 127.0.0.1
+  hostPort: "6550"
+image: rancher/k3s:v1.31.5-k3s1
+ports:
+  - port: 8080:80
+    nodeFilters: [loadbalancer]
+options:
+  k3d:
+    wait: true
+    timeout: 120s
+  runtime:
+    serversMemory: 5g
