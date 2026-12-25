@@ -76,6 +76,10 @@ jobs:
           tags: kolesa-app:test
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Look for known vulnerabilities in the image
+        run: >
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.58.1 image
+          --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 --timeout 10m kolesa-app:test
       - name: Start the container and check it
         run: |
           docker run -d --name api -p 8000:8000 kolesa-app:test

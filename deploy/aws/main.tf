@@ -48,7 +48,7 @@ resource "aws_subnet" "main" {
   vpc_id                  = aws_vpc.main.id
   cidr_block              = "10.20.1.0/24"
   availability_zone       = sort(data.aws_ec2_instance_type_offerings.zones.locations)[0]
-  map_public_ip_on_launch = true
+  map_public_ip_on_launch = true #trivy:ignore:AVD-AWS-0164 we need ssh, and a NAT gateway is too expensive for us
 }
 
 resource "aws_route_table" "main" {
@@ -87,7 +87,7 @@ resource "aws_vpc_security_group_ingress_rule" "nodes" {
 
 resource "aws_vpc_security_group_egress_rule" "all" {
   security_group_id = aws_security_group.nodes.id
-  cidr_ipv4         = "0.0.0.0/0"
+  cidr_ipv4         = "0.0.0.0/0" #trivy:ignore:AVD-AWS-0104 servers download images and open the tunnel
   ip_protocol       = "-1"
 }
 
