@@ -167,6 +167,9 @@ src/clip_features.py   photo check with CLIP (experiment, doesnt change the risk
 monitor.py         drift check from the command line
 load_test.py       speed of the API
 stress_test.py     smarter sellers, confidence intervals, logic of the risk
+research.py        limits of model C, more data, money for the seller, search of real rollbacks (1 minute)
+research_models.py transformer and Optuna (about 5 minutes with GPU)
+check_my_cars.py   test on cars that we collected by hand (the file is not in the repo)
 api/, app/         FastAPI and Streamlit
 deploy/            k3s: Helm chart, Terraform, Ansible, tests of the cluster
 monitoring/        Prometheus and Grafana settings

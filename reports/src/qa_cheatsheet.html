@@ -48,6 +48,14 @@
 <h2>Photo check: CLIP (experiment)</h2>
 <div class="q"><b>What is CLIP zero-shot?</b>CLIP was trained on pairs of picture and text, so both live in one vector space. We write prompts like "a worn steering wheel" and "a clean steering wheel" and check which one is closer to the photo. No training on our photos.</div>
 <div class="q"><b>Why are photos not in the risk score?</b>Open datasets have no photos, so we cant train or test it. Its only an extra tab in the app.</div>
+<h2>Research: what limits the result</h2>
+<div class="q"><b>Why not a transformer or a bigger model?</b>We tried an FT-Transformer: every column is a token and attention looks how columns work together. In the average the pinball loss is 0.2% better. Optuna: 0.1% better for mileage, 0.7% better for price. Too small for a heavier system. The limit is in the data.</div>
+<div class="q"><b>What is Optuna?</b>It tries parameters and uses the results of old tries to choose the next ones (TPE). We check the best parameters on another split, else we only fit to the noise of the folds.</div>
+<div class="q"><b>How do you know the best possible PR-AUC?</b>We take the mileage distribution from model A as the truth, make rollbacks in this world and count the exact probability by Bayes formula. It gives about 0.75, we have 0.730. It is an estimate: if model A is wrong, the limit moves too.</div>
+<div class="q"><b>Why is precision different if rollbacks are rare?</b>Recall and false alarms stay the same, but there are more honest cars, so more false alarms among all alarms. With 5% of rollbacks precision of HIGH is 37%, with 30% it is 83%.</div>
+<div class="q"><b>What is calibration?</b>If the model says 0.8, about 80% of such cars must be rolled back. We cut cars into 10 groups by score, the mean difference is 1.5%.</div>
+<div class="q"><b>Did you find real rollbacks?</b>No. We matched cars between datasets of 2024 to 2026, 13.0% had mileage lower by 30% or more. Control pairs of different cars give 13.8%. So matching without VIN finds different cars, not rollbacks.</div>
+<div class="q"><b>Why is a control group needed?</b>Without it we would say "13% of cars are rolled back", and it would be wrong. The control shows what we see when there is no effect.</div>
 <h2>System</h2>
 <div class="q"><b>What is MLflow Model Registry?</b>Storage of model versions. Alias "champion" points to the version in use. API loads champion, so we can change or roll back a model without changing code.</div>
 <div class="q"><b>What is train/serving skew?</b>When features in production are counted in another way than in training. We use one file src/features.py in both places.</div>

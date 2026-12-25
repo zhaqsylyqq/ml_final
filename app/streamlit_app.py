@@ -146,6 +146,13 @@ if r:
         f"background:{COLORS[level]}'></div></div>", unsafe_allow_html=True)
     st.caption("Grey zone = expected mileage for 80% of such cars, colored line = mileage in the ad")
 
+    t = r["if_typical_mileage"]
+    if level != "LOW":
+        text = f"If the real mileage is typical ({km(t['mileage'])}), a fair price is about **{tenge(t['fair'])}**."
+        if t["overpay"] > 0:
+            text += f" With this ad you would pay **{tenge(t['overpay'])}** more."
+        st.warning(text)
+
     left, right = st.columns(2)
     with left:
         st.subheader("Why")

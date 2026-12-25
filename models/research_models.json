@@ -1,0 +1,64 @@
+{
+  "optuna": {
+    "A": {
+      "tries": 20,
+      "ours": 17646.892377614007,
+      "tuned": 17630.269674814535,
+      "params": {
+        "n_estimators": 605,
+        "learning_rate": 0.028260829432789215,
+        "num_leaves": 8,
+        "min_child_samples": 38,
+        "colsample_bytree": 0.6640914962437607,
+        "reg_lambda": 0.20058733363444944,
+        "subsample": 0.798070764044508
+      }
+    },
+    "B": {
+      "tries": 20,
+      "ours": 16.50844617602687,
+      "tuned": 16.389616102316573,
+      "params": {
+        "n_estimators": 1048,
+        "learning_rate": 0.0462295190764254,
+        "num_leaves": 67,
+        "min_child_samples": 5,
+        "colsample_bytree": 0.7482352050160863,
+        "reg_lambda": 3.97654976199509,
+        "subsample": 0.6888491518234716
+      }
+    }
+  },
+  "transformer": {
+    "lightgbm": {
+      "A_pinball": 17639.237889855445,
+      "A_MAE": 54822.69469322083,
+      "B_MAPE": 16.47650143503764,
+      "B_R2": 0.9464624835841566
+    },
+    "neural network": {
+      "A_pinball": 17574.946343632524,
+      "A_MAE": 54901.26213405643,
+      "B_MAPE": 16.760246545111425,
+      "B_R2": 0.9423991593476075
+    },
+    "transformer": {
+      "A_pinball": 17598.740388445138,
+      "A_MAE": 54882.813626447234,
+      "B_MAPE": 17.15632508457241,
+      "B_R2": 0.9319219554590216
+    },
+    "lightgbm + neural network": {
+      "A_pinball": 17546.2118787944,
+      "A_MAE": 54724.60464702165,
+      "B_MAPE": 16.39477400251511,
+      "B_R2": 0.9479794371585282
+    },
+    "lightgbm + neural network + transformer": {
+      "A_pinball": 17504.520985475046,
+      "A_MAE": 54642.33695287516,
+      "B_MAPE": 16.421949068621736,
+      "B_R2": 0.9478581498831536
+    }
+  }
+}

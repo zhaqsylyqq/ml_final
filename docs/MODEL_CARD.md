@@ -24,6 +24,12 @@ Train on ads before 2026, test on 4 618 ads of April 2026: mileage MAE 48.2 thou
 
 For 10.3% of cars the risk grows by more than 0.05 when only the mileage grows. Monotone constraints fix it (0%), but PR-AUC on cross-validation goes from 0.738 to 0.730, so the current model stays.
 
+## What limits the result (`research.py`, `research_models.py`)
+- FT-Transformer in the average: model A is 0.2% better, Optuna: model A 0.1% better, model B 0.7% better. The champion stays
+- best possible PR-AUC is about 0.75 for cuts of 30-60%, we have 0.730. It is an estimate, it uses the ranges of model A
+- precision of HIGH depends on the real share of rollbacks: 82.6% if it is 30%, 36.8% if it is 5%
+- the score is calibrated on simulated data, the mean error is 1.5%
+
 ## Where it is weaker
 - Old cars: MAE is 14.7 thousand km for 0-3 years, 96.1 thousand km for cars older than 20 years.
 - Mercedes-Benz and Daewoo prices: MAPE about 26%.

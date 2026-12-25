@@ -3,3 +3,4 @@
 pandera==0.37.1
 catboost==1.2.10
 xgboost==3.5.0
+optuna==5.1.0
