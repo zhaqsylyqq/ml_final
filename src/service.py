@@ -52,7 +52,8 @@ def analyze(car, models, known_models):
     score = float(models["risk"].predict_proba(df)[0])
     level = models["risk"].level(score)
     reasons = models["risk"].explain(df, level)
-    if df["age"].iloc[0] < MIN_AGE:
+    checked = bool(df["age"].iloc[0] >= MIN_AGE)
+    if not checked:
         level = "LOW"
         reasons = ["car is younger than 3 years, model C is not trained on such cars"]
 
@@ -61,7 +62,7 @@ def analyze(car, models, known_models):
         "declared": {"mileage": int(car["mileage"]), "price": int(car["price"])},
         "mileage_range": {"q10": int(round(q[0, 0], -3)), "q50": int(round(q[0, 1], -3)), "q90": int(round(q[0, 2], -3))},
         "price_range": {"low": int(round(low[0], -4)), "fair": int(round(fair[0], -4)), "high": int(round(high[0], -4))},
-        "risk": {"score": round(score, 3), "level": level},
+        "risk": {"score": round(score, 3), "level": level, "checked": checked},
         "reasons": reasons,
         "advice": ADVICE[level],
     }

@@ -112,6 +112,8 @@ def test_api(monkeypatch):
     cut = client.post("/analyze", json={"mileage": 40000}).json()
     assert honest["mileage_range"]["q10"] < honest["mileage_range"]["q50"] < honest["mileage_range"]["q90"]
     assert cut["risk"]["score"] > honest["risk"]["score"]
+    new_car = client.post("/analyze", json={"year": 2026, "mileage": 50}).json()["risk"]
+    assert new_car["level"] == "LOW" and not new_car["checked"] and honest["risk"]["checked"]
     assert client.post("/analyze", json={"model": "Ferrari"}).status_code == 422
     assert client.post("/analyze", json={"mileage": -5}).status_code == 422
     assert len(client.get("/examples").json()) == 3

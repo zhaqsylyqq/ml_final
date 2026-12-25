@@ -109,7 +109,8 @@ def analyze_car(car: Car):
     except ValueError as e:
         raise HTTPException(422, str(e))
     metrics.RISK.labels(result["risk"]["level"]).inc()
-    metrics.SCORE.observe(result["risk"]["score"])
+    if result["risk"]["checked"]:
+        metrics.SCORE.observe(result["risk"]["score"])
     save_to_db(car, result)
     return result
 

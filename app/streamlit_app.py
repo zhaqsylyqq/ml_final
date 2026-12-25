@@ -115,9 +115,11 @@ with tab_photo:
 r = st.session_state.get("result")
 if r:
     level = r["risk"]["level"]
+    # model C is trained on cars of 3+ years, for new cars we dont show its score
+    score_text = f"(score {r['risk']['score']:.2f})" if r["risk"]["checked"] else "(car is too new for the risk model)"
     st.markdown(
         f"<div style='background:{COLORS[level]};color:white;padding:14px 20px;border-radius:8px;font-size:24px'>"
-        f"<b>{r['title']}</b>: rollback risk <b>{level}</b> (score {r['risk']['score']:.2f})</div>",
+        f"<b>{r['title']}</b>: rollback risk <b>{level}</b> {score_text}</div>",
         unsafe_allow_html=True)
     st.write("")
     m, p = r["mileage_range"], r["price_range"]
