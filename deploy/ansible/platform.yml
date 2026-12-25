@@ -34,19 +34,16 @@
         --set updater.enabled=false --set admissionController.enabled=false --set recommender.replicaCount=1
       changed_when: true
 
-    # everybody can look at argo cd, nobody can change it from the page: changes go only through git
+    - name: Copy settings of argo cd and the description of our application
+      ansible.builtin.copy:
+        src: ../gitops/{{ item }}
+        dest: /opt/odometer/{{ item }}
+        mode: "0644"
+      loop: [argocd-settings.yaml, argocd.yaml]
+
     - name: Argo cd is only for reading
-      ansible.builtin.command:
-        argv: [k3s, kubectl, -n, argocd, patch, cm, "{{ item.name }}", --type, merge, -p, "{{ item.patch }}"]
-      loop:
-        - name: argocd-cm
-          patch: '{"data": {"users.anonymous.enabled": "true", "admin.enabled": "false", "timeout.reconciliation": "30s"}} '
-        - name: argocd-rbac-cm
-          patch: '{"data": {"policy.default": "role:public", "policy.csv": "p, role:public, applications, get, */*, allow"}} '
-        - name: argocd-cmd-params-cm
-          patch: '{"data": {"server.insecure": "true"}} '
-      register: patch
-      changed_when: "'no change' not in patch.stdout"
+      ansible.builtin.command: k3s kubectl apply --server-side --force-conflicts -f /opt/odometer/argocd-settings.yaml
+      changed_when: true
       notify: Restart argo cd
 
     - name: Restart now if settings were changed
@@ -61,12 +58,6 @@
         - {ns: argo-rollouts, name: deploy/argo-rollouts}
         - {ns: kube-system, name: deploy/sealed-secrets-controller}
       changed_when: false
-
-    - name: Copy the description of our application
-      ansible.builtin.copy:
-        src: ../gitops/argocd.yaml
-        dest: /opt/odometer/argocd.yaml
-        mode: "0644"
 
     - name: Give the application to argo cd
       ansible.builtin.command: k3s kubectl apply -f /opt/odometer/argocd.yaml

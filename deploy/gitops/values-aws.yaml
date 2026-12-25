@@ -6,6 +6,7 @@ tunnel: {id: 7ad51e45-3b85-40ef-916d-235c56943071}   # not a secret, the key is 
 nodeSelector: {pool: workers}
 zeroTrust: true
 vpa: true
+sealedDbPassword: AgCoIAUlWL3eBz8xCSQ/4zRKWM4R+MYYrA1aViP/mAoTNPFny1bYezYtz7w9Kddqr4lglFBWmDwjLojk98iBeS386WYT9sgxo96ypUHSSQLUaDrJPtMoV9JVpH3L1n19nw4Q6U+NMlrDD9GQGpO3ZXIVXaIStKPeV7zReo1VymyDyeXwv6wHuz/wVrpXVi4+4wUrw8aKx9uQB7pW0JxYU4mlseev8bePlf17wp+wRWjATOljJ0q0/6aNaSP6xvIQ1S/8CXAtzJ59AFJn+A1ponr4K5GS9yTJ6pO0/lepGl0p0zkWTD/G2oPQjXKZj9NX95Ta2mzZZGybE762x67VnlrUkA78g88WM7PCxXaIgAxM6xUXgBKz0uBw4ENgE5pTZQcZ6QZ14iqBg9nT2lffgZo0VSRmkT5VmuMulJoaI7o5d1FEyUA9V9JoL0jHoQKZZj0bkolavBOIUnhUYHdY7h/vgLu7QN8WWtXYZUI5qDo09opnWTneCn014u1dXplxTKc7n4NM3uT/1uXk5qrXbCWIw50R++eIbzKxqerF3KGtHmSV1age/XkzLsNYekqoWwOxjX03ohNaHpvIuDxZ3oi5CSyf55dgKBAcCsDhm+PUxcltivGlMuHT2qdGn+NJR7AX+VAJ6svhxZAddozZRh15YuturHFrvyWi8GDUDOes9izmCLbHSx1d6Oh8nRcctw3rFdJV6/O6cSOyXRRwd0O5BsE3lp+diTVGhk4OPTEl6tQ9PxU=
 tracing: {enabled: true}
 monitoring: {enabled: true}
 api: {blueGreen: true}

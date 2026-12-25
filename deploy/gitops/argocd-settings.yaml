@@ -1,0 +1,22 @@
+# everybody can look at argo cd, nobody can change it from the page: changes go only through git
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: argocd-cm, namespace: argocd, labels: {app.kubernetes.io/part-of: argocd}}
+data:
+  users.anonymous.enabled: "true"
+  admin.enabled: "false"
+  timeout.reconciliation: 30s
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: argocd-rbac-cm, namespace: argocd, labels: {app.kubernetes.io/part-of: argocd}}
+data:
+  policy.default: role:public
+  policy.csv: |
+    p, role:public, applications, get, */*, allow
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: argocd-cmd-params-cm, namespace: argocd, labels: {app.kubernetes.io/part-of: argocd}}
+data:
+  server.insecure: "true"   # https ends at cloudflare, inside the tunnel it is encrypted too
