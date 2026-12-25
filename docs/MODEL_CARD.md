@@ -12,6 +12,18 @@ Input: fields of one car ad. Output: normal mileage range, fair price range, rol
 ## Harder test
 Train on ads before 2026, test on 4 618 ads of April 2026: mileage MAE 48.2 thousand km, coverage 77.0%, price MAPE 18.1%, R² 0.886. The price gets older faster than mileage, so model B needs regular training.
 
+## Stress test (`stress_test.py`)
+| the seller | PR-AUC | found by MEDIUM or HIGH |
+|---|---|---|
+| cuts 30-60%, as in training | 0.730 (95% interval 0.695-0.763) | 77.8% |
+| the same and raises the price | 0.695 | 74.2% |
+| cuts 60-80% | 0.908 | 98.8% |
+| cuts 10-30% | 0.454 | 38.6% |
+
+95% intervals: mileage MAE 51.1-55.2 thousand km, price MAPE 15.0-16.8%.
+
+For 10.3% of cars the risk grows by more than 0.05 when only the mileage grows. Monotone constraints fix it (0%), but PR-AUC on cross-validation goes from 0.738 to 0.730, so the current model stays.
+
 ## Where it is weaker
 - Old cars: MAE is 14.7 thousand km for 0-3 years, 96.1 thousand km for cars older than 20 years.
 - Mercedes-Benz and Daewoo prices: MAPE about 26%.

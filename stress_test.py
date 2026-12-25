@@ -1,17 +1,24 @@
 # Final project. 23B031056 Abdimutalipov Zhaxylyk, 23B030302 Kydyrbek Yerkezhan
 # harder questions for the ready models, no training here. run: python stress_test.py
 # 1. what if a seller is smarter than in our simulation?  2. how exact are our metrics?  3. is the risk logical?
+# 4. can we make model C always logical?
 
 import json
 
 import joblib
+import lightgbm as lgb
 import numpy as np
 import pandas as pd
 from sklearn.metrics import average_precision_score
+from sklearn.model_selection import StratifiedKFold
 
 import train as tr
 from src.features import SEED, add_mileage_features
-from src.risk import MIN_AGE, risk_features
+from src.models import lgb_params
+from src.risk import MIN_AGE, RISK_FEATURES, risk_features
+
+# bigger mileage and bigger price can only make the risk smaller. order is the same as in RISK_FEATURES
+LOGICAL = dict(monotone_constraints=[-1, -1, 1, -1, -1, 0], monotone_constraints_method="advanced")
 
 a, b, c = [joblib.load(f"models/{name}.joblib") for name in ["mileage", "price", "risk"]]
 
@@ -45,6 +52,37 @@ def interval(function, n, rounds=500):
     return [float(x) for x in np.quantile(values, [0.025, 0.975])]
 
 
+def cv_pr_auc(train, **extra):
+    # 5 folds, 3 different splits
+    y, scores = train["label"].to_numpy(), []
+    for seed in [SEED, 1, 2]:
+        oof = np.zeros(len(train))
+        for fit, val in StratifiedKFold(5, shuffle=True, random_state=seed).split(train, y):
+            m = lgb.LGBMClassifier(**lgb_params(**c.params, **extra)).fit(train[RISK_FEATURES].iloc[fit], y[fit])
+            oof[val] = m.predict_proba(train[RISK_FEATURES].iloc[val])[:, 1]
+        scores.append(average_precision_score(y, oof))
+    return float(np.mean(scores))
+
+
+def logic(cars):
+    # we change only the mileage of a car. a bigger mileage must not give a bigger risk
+    train = joblib.load("data/eval_cache.joblib")["c_train"]
+    strict = lgb.LGBMClassifier(**lgb_params(**c.params, **LOGICAL)).fit(train[RISK_FEATURES], train["label"])
+    few = cars.sample(300, random_state=SEED)
+    now, new = [], []
+    for k in np.linspace(0.3, 1.3, 11):
+        x = add_mileage_features(few.assign(mileage=few["mileage"] * k))
+        q = a.predict(x)
+        x = risk_features(x, q[:, 0], q[:, 1], q[:, 2], b.predict(x))
+        now.append(c.predict_proba(x))
+        new.append(strict.predict_proba(x[RISK_FEATURES])[:, 1])
+    result = {}
+    for name, risk, extra in [("model C now", now, {}), ("with a logic rule", new, LOGICAL)]:
+        up = np.diff(np.array(risk), axis=0).max(axis=0)
+        result[name] = {"not_logical_cars": float((up > 0.05).mean()), "max_jump": float(up.max()), "PR_AUC_cv": cv_pr_auc(train, **extra)}
+    return result
+
+
 def main():
     df, _, _ = tr.load_data()
     test = df.iloc[tr.split_data(df)[1]].reset_index(drop=True)
@@ -72,19 +110,8 @@ def main():
     out["price_MAPE_95"] = interval(lambda i: pct[i].mean(), len(pct))
     print({k: np.round(v, 3).tolist() for k, v in out.items() if k.endswith("_95")})
 
-    # the same car with a bigger mileage must not get a bigger risk, and must not cost more
-    few = cars.sample(300, random_state=SEED)
-    steps = np.linspace(0.3, 1.3, 11)
-    risk, price = [], []
-    for k in steps:
-        x = add_mileage_features(few.assign(mileage=few["mileage"] * k))
-        risk.append(risk_score(x))
-        price.append(b.predict(x))
-    up = np.diff(np.array(risk), axis=0).max(axis=0)
-    more = (np.diff(np.array(price), axis=0) / np.array(price)[:-1]).max(axis=0)
-    out["logic"] = {"risk_grows_more_than_0.05": float((up > 0.05).mean()), "price_grows_more_than_2%": float((more > 0.02).mean()),
-                    "max_risk_jump": float(up.max())}
-    print(out["logic"])
+    out["logic"] = logic(cars)
+    print(pd.DataFrame(out["logic"]).T.round(3).to_string())
     with open("models/stress.json", "w") as f:
         json.dump(out, f, indent=2)
 

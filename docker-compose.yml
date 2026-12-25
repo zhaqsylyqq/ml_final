@@ -39,7 +39,7 @@ services:
       DATABASE_URL: postgresql+psycopg2://kolesa:kolesa@postgres:5432/kolesa
       MLFLOW_TRACKING_URI: http://mlflow:5000
     volumes:
-      - ${USERPROFILE:-~}/.cache/huggingface:/root/.cache/huggingface
+      - ${USERPROFILE:-~}/.cache/huggingface:/home/app/.cache/huggingface
     ports:
       - "8000:8000"
     depends_on:

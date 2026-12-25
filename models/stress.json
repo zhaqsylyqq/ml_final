@@ -39,8 +39,15 @@
     16.770294149570926
   ],
   "logic": {
-    "risk_grows_more_than_0.05": 0.10333333333333333,
-    "price_grows_more_than_2%": 0.04666666666666667,
-    "max_risk_jump": 0.15487845558000068
+    "model C now": {
+      "not_logical_cars": 0.10333333333333333,
+      "max_jump": 0.15487845558000068,
+      "PR_AUC_cv": 0.7383558268271243
+    },
+    "with a logic rule": {
+      "not_logical_cars": 0.0,
+      "max_jump": 0.022494654803900116,
+      "PR_AUC_cv": 0.7303258361020424
+    }
   }
 }

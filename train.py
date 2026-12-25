@@ -478,7 +478,7 @@ def main():
         json.dump(make_reference(train), f)
     with open("models/metrics.json", "w") as f:
         json.dump(results, f, indent=2, default=float)
-    joblib.dump({"c_test": c_te, "scores": {k: v[1] for k, v in scores.items()}, "preds_a": preds_a,
+    joblib.dump({"c_train": c_tr, "c_test": c_te, "scores": {k: v[1] for k, v in scores.items()}, "preds_a": preds_a,
                  "preds_b": preds_b, "test": test}, "data/eval_cache.joblib")
 
     versions = {

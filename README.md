@@ -43,7 +43,9 @@ No phones or seller names are used.
 | quality gate: limits + comparison with the champion | `quality_gate.py`, `train.py` |
 | all steps in one command | `pipeline.py` |
 | CI: style, tests, metric limits, docker build, real request | `.github/workflows/ci.yml` |
-| delivery: image in GitHub registry | `ghcr.io/zhaqsylyqq/ml_final` |
+| deploy to a real k3s cluster in CI, failure test | `deploy/up.sh`, `deploy/break_test.sh` |
+| delivery: image in GitHub registry (private) | `ghcr.io/zhaqsylyqq/ml_final` |
+| infrastructure as code | `deploy/`: Helm chart, Terraform, Ansible |
 | retraining every Monday or by hand | `.github/workflows/retrain.yml` |
 | monitoring, drift (PSI), 5 alerts | `src/metrics.py`, `monitoring/` |
 | health checks, API key (env `API_KEY`) | `/health`, `/ready`, `api/main.py` |
@@ -65,6 +67,21 @@ docker compose up -d
 Send real ads to the API: `.venv\Scripts\python load_test.py`. With `--drift` it sends only 3 demo cars, and the drift alert starts.
 
 `mlflow.db` and `mlartifacts/` are created by training, so in a new clone do "Train from zero" first.
+
+## Run in Kubernetes (k3s)
+
+Needs docker and [k3d](https://k3d.io) (k3s inside docker). Stop compose first if memory is small: `docker compose stop`.
+
+```
+bash deploy/up.sh           # cluster + image + terraform, about 3 minutes, then http://localhost:8080
+bash deploy/break_test.sh   # kill one copy and update all copies under load, 0 errors expected
+k3d cluster delete odometer
+```
+
+- `deploy/chart`: API (2-4 copies, autoscaling by CPU), web page, Postgres. Not root, read-only files (checked by Trivy in CI), the database is open only for the API.
+- `deploy/terraform`: namespace, memory quota, random database password, release of the chart.
+- `deploy/ansible`: clean Ubuntu server → k3s → the same chart. Tested on a clean Ubuntu 24.04 container.
+- In the cluster models are inside the image. So version of the image = version of the models, and `helm rollback` returns both.
 
 ## Run without docker
 
@@ -118,7 +135,9 @@ src/drift.py, src/metrics.py   PSI and numbers for Prometheus
 src/clip_features.py   photo check with CLIP (experiment, doesnt change the risk)
 monitor.py         drift check from the command line
 load_test.py       speed of the API
+stress_test.py     smarter sellers, confidence intervals, logic of the risk
 api/, app/         FastAPI and Streamlit
+deploy/            k3s: Helm chart, Terraform, Ansible, tests of the cluster
 monitoring/        Prometheus and Grafana settings
 notebooks/         full notebook with results
 docs/              model card, data card

@@ -12,4 +12,7 @@ COPY api ./api
 COPY app ./app
 COPY models ./models
 COPY data/demo ./data/demo
+# not root: if somebody breaks the app, he cant change the system
+RUN useradd -m -u 1000 app && chown app /app
+USER app
 CMD ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]
