@@ -25,7 +25,11 @@
    },
    "fieldConfig": {
     "defaults": {
-     "unit": "short"
+     "unit": "short",
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "blue"
+     }
     },
     "overrides": []
    },
@@ -240,7 +244,53 @@
     "defaults": {
      "unit": "reqps"
     },
-    "overrides": []
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "LOW"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "green"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "MEDIUM"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "orange"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "HIGH"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "red"
+        }
+       }
+      ]
+     }
+    ]
    },
    "targets": [
     {
@@ -306,7 +356,7 @@
   {
    "id": 8,
    "title": "Model versions in the registry",
-   "type": "bargauge",
+   "type": "stat",
    "datasource": {
     "type": "prometheus",
     "uid": "prom"
@@ -319,7 +369,11 @@
    },
    "fieldConfig": {
     "defaults": {
-     "unit": "short"
+     "unit": "short",
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "blue"
+     }
     },
     "overrides": []
    },
@@ -335,7 +389,8 @@
      "calcs": [
       "lastNotNull"
      ]
-    }
+    },
+    "graphMode": "none"
    }
   }
  ]

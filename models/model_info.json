@@ -1,8 +1,8 @@
 {
   "versions": {
-    "mileage": 6,
-    "price": 6,
-    "risk": 6
+    "mileage": 7,
+    "price": 7,
+    "risk": 7
   },
   "thresholds": {
     "medium": 0.4148331579070868,

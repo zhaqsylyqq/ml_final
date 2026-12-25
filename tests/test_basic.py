@@ -86,6 +86,11 @@ def test_bad_data_is_found():
     # like the 2020 dataset: many ads with exactly 140 000 km
     df = pd.DataFrame({"source": "x", "mileage": [140000] * 30 + list(range(5000, 75000, 1000))})
     assert len(check_filled_values(df)) == 1
+    # like the rejected dataset: mileage = age * 12142.857
+    age = pd.Series(np.arange(3000) % 20 + 1)
+    honest = 1001 + 7 * np.arange(3000)
+    df = pd.DataFrame({"source": "x", "mileage": np.where(np.arange(3000) % 4 == 0, (age * 85000 / 7).round(), honest)})
+    assert len(check_filled_values(df)) == 1
 
 
 def test_net_without_torch_code():

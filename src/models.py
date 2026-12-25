@@ -5,7 +5,7 @@ import lightgbm as lgb
 import numpy as np
 import pandas as pd
 
-from src.features import FEATURES_A, FEATURES_B, SEED, Preprocessor, one_hot
+from src.features import CAT_COLS, FEATURES_A, FEATURES_B, SEED, Preprocessor, one_hot
 from src.net import TableNet
 from src.risk import RISK_FEATURES, level, reason_text
 
@@ -22,6 +22,12 @@ def lgb_params(**extra):
 
 # bigger trees for price: there is more signal there
 PRICE_PARAMS = dict(objective="l1", n_estimators=1000, num_leaves=31, min_child_samples=30)
+
+
+def as_numbers(X):
+    # categories -> their codes, empty -> nan. lightgbm does the same inside, but again for every model
+    cols = [X[c].cat.codes.replace(-1, np.nan) if c in CAT_COLS else X[c] for c in X.columns]
+    return np.column_stack([c.to_numpy(dtype=float) for c in cols])
 
 
 class MileageModel:
@@ -45,7 +51,8 @@ class MileageModel:
 
     def predict(self, df):
         X = self.prep.transform(df)[FEATURES_A]
-        preds = np.column_stack([self.models[q].predict(X) for q in QUANTILES])
+        numbers = as_numbers(X)
+        preds = np.column_stack([self.models[q].booster_.predict(numbers) for q in QUANTILES])
         if self.use_net:
             preds = (preds + self.net.predict(X)) / 2
         # sometimes quantiles cross, sort fixes it
@@ -86,7 +93,7 @@ class PriceModel:
 
     def predict(self, df):
         X = self.prep.transform(df)[FEATURES_B]
-        pred = self.model.predict(X)
+        pred = self.model.booster_.predict(as_numbers(X))
         if self.use_net:
             pred = (pred + self.net.predict(X)[:, 0]) / 2
         return np.exp(pred)

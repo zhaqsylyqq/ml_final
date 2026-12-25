@@ -1,5 +1,7 @@
 # Odometer Fraud Risk & Fair Price
 
+[![CI](https://github.com/zhaqsylyqq/ml_final/actions/workflows/ci.yml/badge.svg)](https://github.com/zhaqsylyqq/ml_final/actions/workflows/ci.yml)
+
 Final project, Machine Learning CSCI3234, KBTU.
 Zhaxylyk Abdimutalipov (23B031056), Yerkezhan Kydyrbek (23B030302).
 
@@ -10,30 +12,43 @@ The user fills in one car ad and gets:
 
 ![architecture](reports/figures/architecture.png)
 
-## Results (test part, 1 787 ads)
+## Results (test part, 2 903 ads, 111 car models, 23 brands)
 
 | model | baseline | our model |
 |---|---|---|
-| A mileage, MAE | 61.9 thousand km (median by model and year) | **53.8 thousand km**, 79.7% of cars inside the 80% range |
-| B price, MAPE | 16.0% (ridge) | **14.7%**, R² 0.939 |
-| C rollback risk, PR-AUC | 0.680 (one rule), 0.293 (random) | **0.759** |
+| A mileage, MAE | 61.2 thousand km (median by model and year) | **53.0 thousand km**, 81.2% of cars inside the 80% range |
+| B price, MAPE | 18.3% (ridge) | **15.9%**, R² 0.951 |
+| C rollback risk, PR-AUC | 0.668 (one rule), 0.295 (random) | **0.730** |
+
+Harder test (train before 2026, test on April 2026): mileage MAE 48.2 thousand km, price MAPE 18.1%.
 
 Model C is tested on rollbacks that we made ourselves (mileage cut by 30-60%). There are no real labels.
+More details: [model card](docs/MODEL_CARD.md), [data card](docs/DATA_CARD.md), [report](reports/report.pdf).
 
 ## Data
 
-We did not collect the ads. We use 4 open datasets with Kolesa ads that other people published:
+We did not collect the ads. We use 6 open datasets with Kolesa ads that other people published. Links, licenses, checks and problems are in the [data card](docs/DATA_CARD.md).
 
-| name | source | license |
-|---|---|---|
-| toyota_2026 | [250183002-ui/toyota-prices-analysis-kolesa-kz](https://github.com/250183002-ui/toyota-prices-analysis-kolesa-kz) | no license file |
-| allcars_2025 | [Ilyas1117/Cars_scrapping](https://github.com/Ilyas1117/Cars_scrapping) | no license file |
-| kaggle_2025 | [mutashevdarkhan/kolesa-cars-2025](https://www.kaggle.com/datasets/mutashevdarkhan/kolesa-cars-2025) | MIT |
-| kaggle_2020 | [kusayinzhumabek/kolesa-dataset-2020](https://www.kaggle.com/datasets/kusayinzhumabek/kolesa-dataset-2020) | unknown |
-
-The data is not in this repo, `prepare_data.py` downloads it from the authors.
+The data is not in this repo, `prepare_data.py` downloads it from the authors and checks sha256 of every file.
 Kolesa rules forbid automatic collection without permission, so there is no scraper here.
 No phones or seller names are used.
+
+## MLOps
+
+| part | where |
+|---|---|
+| fixed data versions | `data/manifest.json` |
+| data checks before training | `src/validate.py` |
+| experiments and model versions | MLflow, alias `champion` |
+| quality gate: limits + comparison with the champion | `quality_gate.py`, `train.py` |
+| all steps in one command | `pipeline.py` |
+| CI: style, tests, metric limits, docker build, real request | `.github/workflows/ci.yml` |
+| delivery: image in GitHub registry | `ghcr.io/zhaqsylyqq/ml_final` |
+| retraining every Monday or by hand | `.github/workflows/retrain.yml` |
+| monitoring, drift (PSI), 5 alerts | `src/metrics.py`, `monitoring/` |
+| health checks, API key (env `API_KEY`) | `/health`, `/ready`, `api/main.py` |
+
+Not built: public server, automatic start of retraining after an alert.
 
 ## Run with docker
 
@@ -44,6 +59,10 @@ docker compose up -d
 - app: http://localhost:8501
 - API docs: http://localhost:8000/docs
 - MLflow: http://localhost:5000
+- Grafana dashboard: http://localhost:3001/d/odometer
+- Prometheus alerts: http://localhost:9091/alerts
+
+Send real ads to the API: `.venv\Scripts\python load_test.py`. With `--drift` it sends only 3 demo cars, and the drift alert starts.
 
 `mlflow.db` and `mlartifacts/` are created by training, so in a new clone do "Train from zero" first.
 
@@ -67,42 +86,55 @@ Without MLflow the API also works: it takes the models from `models/*.joblib`.
 
 ```
 python -m venv .venv
-.venv\Scripts\pip install -r requirements.txt -r requirements-dev.txt
-.venv\Scripts\python prepare_data.py
+.venv\Scripts\pip install torch --index-url https://download.pytorch.org/whl/cu128
+.venv\Scripts\pip install -r requirements-dev.txt
 ```
 
-Start the MLflow server (command above), then:
+Start the MLflow server (command above), else the registry will not work in docker. Then:
 
 ```
-$env:MLFLOW_TRACKING_URI="http://127.0.0.1:5000"; .venv\Scripts\python train.py
-.venv\Scripts\python make_examples.py
+$env:MLFLOW_TRACKING_URI="http://127.0.0.1:5000"; .venv\Scripts\python pipeline.py
 .venv\Scripts\python -m pytest tests
 ```
+
+`compare_models.py` compares 4 algorithms by cross-validation (about 10 minutes with GPU).
+If the new model is worse than the champion, `train.py` stops with an error and the champion stays.
 
 ## Files
 
 ```
-prepare_data.py    download 4 datasets, check, join -> data/listings.csv + table in DB
+prepare_data.py    download 6 datasets, check, join -> data/listings.csv + table in DB
+compare_models.py  LightGBM, XGBoost, CatBoost, neural network and their averages (cross-validation)
+train.py           baselines, training, MLflow, quality gate, registry (alias champion)
+pipeline.py        all steps in one command
+src/names.py       one name for one car model
+src/validate.py    data checks
 src/features.py    cleaning and features, the same code for training and API
 src/models.py      models A, B, C
+src/net.py         neural network for tables
 src/risk.py        fake rollbacks, risk features, reasons
 src/service.py     full analysis of one car
+src/drift.py, src/metrics.py   PSI and numbers for Prometheus
 src/clip_features.py   photo check with CLIP (experiment, doesnt change the risk)
-train.py           baselines, training, MLflow, registry (alias champion)
-monitor.py         drift check (PSI) of saved requests
+monitor.py         drift check from the command line
+load_test.py       speed of the API
 api/, app/         FastAPI and Streamlit
+monitoring/        Prometheus and Grafana settings
 notebooks/         full notebook with results
+docs/              model card, data card
 reports/           report, slides, Q&A sheet, figures
 sis3/              our old SIS3 project
 ```
 
 ## Checklist for the defense morning (ready by 10:00)
 
-1. Charge the laptop, start Docker Desktop, wait until it says "running".
+1. Connect the charger and **switch off sleep mode**. Start Docker Desktop, wait until it says "running".
+   After sleep the pages may not open: `docker compose restart` fixes it in some seconds.
 2. In the project folder: `docker compose up -d`, wait about 1 minute.
 3. Open http://localhost:8501 and click all 3 examples: LOW, HIGH, HIGH.
 4. Tab "My car" → "Check the car" → HIGH. Change mileage to 200 000 → LOW.
 5. Open http://localhost:5000 → Models: 3 models with alias champion.
+   Open http://localhost:3001/d/odometer (Grafana) and the Actions tab on GitHub.
 6. Open `notebooks/final_project.ipynb` (all cells are executed, dont rerun).
 7. Open `reports/slides.pptx`.
 8. If docker doesnt work: `docker compose down` and use "Run without docker".

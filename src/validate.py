@@ -23,6 +23,11 @@ def check_filled_values(df):
         top = part["mileage"].value_counts(normalize=True).iloc[0]
         if top > 0.05:
             problems.append(f"{name}: one mileage value is {top:.0%} of ads")
+        # 200 000 is often written by hand, but 242 857 cant be popular. it means a formula
+        km = part["mileage"]
+        strange = km[(km % 500 != 0) & (km.astype(int).astype(str).map(lambda x: len(set(x))) > 2) & (km != 123456)]
+        if len(strange) and strange.value_counts().iloc[0] > max(5, 0.005 * len(km)):
+            problems.append(f"{name}: not round value {strange.value_counts().index[0]:.0f} is too popular")
     return problems
 
 
