@@ -25,3 +25,4 @@ kubeconfig*
 deploy/ansible/inventory.ini
 deploy/*.log
 *.tfplan
+~$*

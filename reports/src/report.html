@@ -1,6 +1,6 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>Odometer Fraud Risk and Fair Price</title><style>
 @page{size:A4;margin:15mm 17mm 14mm}
-*{box-sizing:border-box}body{font:10.1pt/1.38 Arial,sans-serif;color:#1b2a30;margin:0}
+*{box-sizing:border-box}body{font:10pt/1.34 Arial,sans-serif;color:#1b2a30;margin:0}
 h1{font-size:15.5pt;color:#17494d;margin:5mm 0 1.6mm;break-after:avoid}h2{font-size:11.8pt;color:#17494d;margin:4mm 0 1.2mm;break-after:avoid}
 p{margin:0 0 2.4mm}ul{margin:0 0 2.6mm;padding-left:5.5mm}li{margin:0 0 .9mm}
 table{border-collapse:collapse;width:100%;margin:1.5mm 0 3mm;font-size:8.9pt;break-inside:avoid}th{background:#e6efee;text-align:left}th,td{border:.3mm solid #c5d2d1;padding:.75mm 1.6mm;vertical-align:top}
@@ -18,7 +18,7 @@ a{color:#17616a}.cover{height:262mm;display:flex;flex-direction:column;justify-c
 <ul><li><b>Mileage range:</b> mean error 53.0 thousand km against 61.2 for a simple median. 81.2% of test cars are inside our 80% range. Section 8.1 shows this error on concrete cars.</li>
 <li><b>Fair price:</b> mean error 15.9%, R² 0.951.</li>
 <li><b>Rollback risk:</b> PR-AUC 0.730 against 0.668 for one simple rule and 0.295 for a random guess.</li>
-<li><b>System:</b> web page, API, model registry, data checks, quality gate, CI/CD, monitoring with drift alerts.</li></ul>
+<li><b>System:</b> web page, API, model registry, data checks, quality gate, CI/CD, monitoring with drift alerts. It works in the cloud: <b>https://zhax.date</b>.</li></ul>
 <p>There are no public labels of real rollbacks, so the risk model is tested on rollbacks that we made ourselves. This is the main limitation of the work.</p>
 
 <h1>1. Problem statement</h1>
@@ -89,7 +89,7 @@ a{color:#17616a}.cover{height:262mm;display:flex;flex-direction:column;justify-c
 <tr><td>Accuracy</td><td>C, only for information</td><td>Not a main metric: a model that always says "honest" has accuracy 70.5% and finds nothing</td></tr></table>
 
 <h1>7. System design and architecture</h1>
-<figure><img src="../figures/architecture.png" style="width:90%"><figcaption>Figure 4. End-to-end architecture. Solid lines show the data flow. Dashed lines show what training gives to production.</figcaption></figure>
+<figure><img src="../figures/architecture.png" style="width:82%"><figcaption>Figure 4. End-to-end architecture. Solid lines show the data flow. Dashed lines show what training gives to production.</figcaption></figure>
 <ul><li><b>Online path.</b> The buyer fills in a form in Streamlit. FastAPI checks types and limits, uses the same file <i>src/features.py</i> as training (no train/serving skew), and loads the versions with the alias "champion" from the MLflow Model Registry. If MLflow is not available, it takes the saved joblib files. The answer is JSON with ranges, risk, reasons and advice.</li>
 <li><b>Deployment.</b> Docker Compose starts six services: Postgres, MLflow, API, Streamlit, Prometheus and Grafana. On the internet the system works in AWS in a k3s cluster (light Kubernetes): <b>https://zhax.date</b>.</li></ul>
 <table><tr><th>MLOps part</th><th>What is built</th></tr>
