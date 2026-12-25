@@ -3,9 +3,15 @@ variable "region" {
   default = "ap-south-1"
 }
 
+variable "first_master_type" {
+  description = "the first master keeps the database too. with 2 GB it was overloaded in our test"
+  type        = string
+  default     = "c7i-flex.large"
+}
+
 variable "master_type" {
   type    = string
-  default = "t3.small" # 2 GB, k3s itself and the database
+  default = "t3.small" # 2 GB, only k3s itself
 }
 
 variable "worker_type" {

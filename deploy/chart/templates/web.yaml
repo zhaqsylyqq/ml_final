@@ -44,6 +44,9 @@ metadata:
   annotations:   # one visitor always goes to the same copy, streamlit keeps his session in memory
     traefik.ingress.kubernetes.io/service.sticky.cookie: "true"
     traefik.ingress.kubernetes.io/service.sticky.cookie.name: odometer
+    {{- if .Values.domain }}
+    traefik.ingress.kubernetes.io/service.serverstransport: {{ .Release.Namespace }}-fast@kubernetescrd
+    {{- end }}
 spec:
   selector: {app: web}
   ports: [{port: 8501}]

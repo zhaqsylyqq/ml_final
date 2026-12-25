@@ -98,7 +98,7 @@ resource "aws_key_pair" "admin" {
 
 locals {
   nodes = merge(
-    { master = var.master_type },
+    { master = var.first_master_type },
     { for i in range(2, var.masters + 1) : "master-${i}" => var.master_type },
     { for i in range(var.workers) : "worker-${i + 1}" => var.worker_type },
   )

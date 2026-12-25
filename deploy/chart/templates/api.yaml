@@ -69,7 +69,12 @@ spec:
 ---
 apiVersion: v1
 kind: Service
-metadata: {name: api}
+metadata:
+  name: api
+  {{- if .Values.domain }}
+  annotations:
+    traefik.ingress.kubernetes.io/service.serverstransport: {{ .Release.Namespace }}-fast@kubernetescrd
+  {{- end }}
 spec:
   selector: {app: api}
   ports: [{port: 8000}]
