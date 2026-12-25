@@ -70,7 +70,8 @@ Send real ads to the API: `.venv\Scripts\python load_test.py`. With `--drift` it
 
 ## Run in Kubernetes (k3s)
 
-Needs docker and [k3d](https://k3d.io) (k3s inside docker). Stop compose first if memory is small: `docker compose stop`.
+Needs docker and [k3d](https://k3d.io) (k3s inside docker). The script stops compose first, because both together need too much memory (docker hung on our laptop with 6 GB).
+Back to compose: `k3d cluster stop odometer`, then `docker compose up -d`.
 
 ```
 bash deploy/up.sh           # cluster + image + terraform, about 3 minutes, then http://localhost:8080
@@ -158,3 +159,4 @@ sis3/              our old SIS3 project
 7. Open `reports/slides.pptx`.
 8. If docker doesnt work: `docker compose down` and use "Run without docker".
 9. The demo doesnt need internet.
+10. Dont start k3s and compose together. k3s is only for a question about DevOps: show `deploy/` and the green CI run.

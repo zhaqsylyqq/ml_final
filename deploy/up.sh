@@ -10,11 +10,15 @@ image=ghcr.io/zhaqsylyqq/ml_final
 tag=${1:-local}
 node=k3d-odometer-server-0
 
+# compose and k3s together dont fit in 6 GB of memory, docker can hang
+docker compose -f ../docker-compose.yml stop
+
 k3d cluster list odometer >/dev/null 2>&1 || {
   rm -f terraform/terraform.tfstate*   # state of the old cluster
   k3d cluster create --config k3d.yaml --kubeconfig-update-default=false --kubeconfig-switch-context=false
 }
 k3d cluster start odometer
+docker update --restart=no $node k3d-odometer-serverlb >/dev/null   # it must not start together with docker
 docker image inspect "$image:$tag" >/dev/null 2>&1 || docker tag kolesa-app "$image:$tag"
 for i in "$image:$tag" postgres:16-alpine; do
   docker image inspect "$i" >/dev/null 2>&1 || docker pull -q "$i"
